@@ -1,23 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 ASpan contributors.
 
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import 'data.dart';
 import 'design.dart';
 
-/// One rule in a list: name, one line of status, and a compact progress ring.
+/// Each rule and merged entry in a list is its own card; members of a merged
+/// entry sit indented beneath it.
+Widget _entryCard({
+  required Widget child,
+  required VoidCallback onTap,
+  void Function(Offset position)? onMenu,
+  bool selected = false,
+  double indent = 0,
+}) => Padding(
+  padding: EdgeInsets.fromLTRB(indent, 4, 0, 4),
+  child: GroupedTile(
+    first: true,
+    last: true,
+    selected: selected,
+    onTap: onTap,
+    onMenu: onMenu,
+    child: child,
+  ),
+);
+
+/// One rule in a list: name with its status, one meta line led by the rule's
+/// icon, and a compact progress bar.
 class RuleRow extends StatelessWidget {
   final SpanStore store;
   final Json rule;
   final VoidCallback onTap;
   final void Function(Offset position)? onMenu;
   final Widget? leading, trailing;
-  final bool first, last, selected;
+  final bool selected;
 
-  /// Extra left inset for members shown under a merged entry.
+  /// Left inset for members shown under a merged entry.
   final double indent;
   const RuleRow({
     super.key,
@@ -27,8 +46,6 @@ class RuleRow extends StatelessWidget {
     this.onMenu,
     this.leading,
     this.trailing,
-    this.first = false,
-    this.last = false,
     this.selected = false,
     this.indent = 0,
   });
@@ -63,67 +80,72 @@ class RuleRow extends StatelessWidget {
       if (firstTag != null) '#$firstTag',
     ].join(' · ');
     final progress = (v['time_progress'] ?? account?['progress']) as num?;
-    final leadSpace = 16.0 + indent;
     return Semantics(
       selected: selected,
-      child: GroupedTile(
-        first: first,
-        last: last,
+      child: _entryCard(
         selected: selected,
+        indent: indent,
         onTap: onTap,
         onMenu: onMenu,
-        indent: leadSpace,
         child: Row(
           children: [
-            if (leading != null) ...[
-              SizedBox(width: math.max(0, leadSpace - 12)),
-              leading!,
-            ] else
-              SizedBox(width: leadSpace),
+            SizedBox(width: leading == null ? 14 : 12),
+            ?leading,
             Expanded(
               child: MergeSemantics(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        rule['name'] as String,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      if (status != null || meta.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              if (status != null)
-                                TextSpan(
-                                  text: status,
-                                  style: TextStyle(
-                                    color: flagged ? accent : null,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              if (status != null && meta.isNotEmpty)
-                                const TextSpan(text: '   '),
-                              if (meta.isNotEmpty)
-                                TextSpan(
-                                  text: meta,
-                                  style: TextStyle(color: colors.muted),
-                                ),
-                            ],
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontSize: 14,
-                            fontFeatures: tabular,
-                          ),
+                      // The status sits at the end of the name line and
+                      // moves below the name when both do not fit.
+                      SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            Text(
+                              rule['name'] as String,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium,
+                            ),
+                            if (status != null)
+                              _StatusPill(
+                                status,
+                                color: flagged ? accent : null,
+                              ),
+                          ],
                         ),
-                      ],
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          Icon(
+                            ruleIcon(rule['icon'] as String?),
+                            size: 15,
+                            color: colors.muted,
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              meta,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontSize: 14,
+                                color: colors.muted,
+                                fontFeatures: tabular,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                       // Dated rules show the phased timeline; balance-only
                       // rules show how much of the reference remains.
                       if (v['time_progress'] != null) ...[
@@ -152,8 +174,38 @@ class RuleRow extends StatelessWidget {
                 ),
               ),
             ),
-            trailing ?? const SizedBox(width: 16),
+            trailing ?? const SizedBox(width: 14),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Status beside a rule name: tinted with the phase color when the rule needs
+/// attention, neutral otherwise.
+class _StatusPill extends StatelessWidget {
+  final String text;
+  final Color? color;
+  const _StatusPill(this.text, {this.color});
+  @override
+  Widget build(BuildContext context) {
+    final muted = SpanColors.of(context).muted;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color?.withValues(alpha: .1) ?? SpanColors.of(context).fill,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          color: color ?? muted,
+          fontFeatures: tabular,
         ),
       ),
     );
@@ -190,7 +242,7 @@ class GroupRow extends StatelessWidget {
   final SpanStore store;
   final Json group;
   final List<Json> members;
-  final bool expanded, first, last, dimmed;
+  final bool expanded, dimmed;
   final VoidCallback onTap;
   final VoidCallback? onToggle;
   final void Function(Offset position)? onMenu;
@@ -205,8 +257,6 @@ class GroupRow extends StatelessWidget {
     this.onToggle,
     this.onMenu,
     this.trailing,
-    this.first = false,
-    this.last = false,
     this.dimmed = false,
   });
   @override
@@ -228,12 +278,9 @@ class GroupRow extends StatelessWidget {
     return AnimatedOpacity(
       duration: const Duration(milliseconds: 150),
       opacity: dimmed ? .4 : 1,
-      child: GroupedTile(
-        first: first,
-        last: last && !expanded,
+      child: _entryCard(
         onTap: onTap,
         onMenu: onMenu,
-        indent: 52,
         child: Row(
           children: [
             const SizedBox(width: 14),

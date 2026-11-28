@@ -932,16 +932,12 @@ class GroupDetail extends StatelessWidget {
           ],
         ],
         SectionHeader(tr('成员'), note: '${members.length}', large: false),
-        ...groupedTiles(
-          members,
-          (r, f, l) => RuleRow(
+        for (final r in members)
+          RuleRow(
             store: store,
             rule: r,
-            first: f,
-            last: l,
             onTap: () => openRule(context, store, r['id'] as String),
           ),
-        ),
         if ((g['archived_accounts'] as List).isNotEmpty) ...[
           SectionHeader(tr('合并前账本'), large: false),
           Panel(

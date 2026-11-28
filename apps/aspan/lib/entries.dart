@@ -155,22 +155,13 @@ class _FolderViewState extends State<FolderView> {
           },
   );
 
-  RuleRow ruleRow(
-    Json r, {
-    bool first = false,
-    bool last = false,
-    double indent = 0,
-    bool quick = false,
-    Key? key,
-  }) {
+  RuleRow ruleRow(Json r, {double indent = 0, bool quick = false, Key? key}) {
     final id = r['id'] as String;
     final selecting = mode == Mode.select;
     return RuleRow(
       key: key ?? ValueKey('rule-$id'),
       store: store,
       rule: r,
-      first: first,
-      last: last,
       indent: indent,
       selected: selecting && selected.contains(id),
       onTap: () => selecting ? toggleSelect(id) : openRule(context, store, id),
@@ -215,18 +206,14 @@ class _FolderViewState extends State<FolderView> {
     final rest = rules.where((r) => r['pinned'] != true).toList();
     List<Widget> section(String title, List<Json> list) => [
       SectionHeader(title, note: '${list.length}'),
-      ...groupedTiles(
-        list,
-        (r, f, l) => ruleRow(
+      for (final r in list)
+        ruleRow(
           r,
-          first: f,
-          last: l,
           quick: quickPhases.contains(
             store.view(r['id'] as String)['phase'] as String,
           ),
           key: ValueKey('home-$title-${r['id']}'),
         ),
-      ),
     ];
     final groups = <(String, List<Json>)>[
       if (place != null)
@@ -383,19 +370,19 @@ class _FolderViewState extends State<FolderView> {
         );
       }
 
-      // Flatten entries (and unfolded members) into one grouped card.
-      final tiles = <Widget Function(bool first, bool last)>[];
+      // Entries and unfolded members, one card each, built lazily.
+      final tiles = <Widget Function()>[];
       final results = home && searching
           ? (store.rules.where(matches).toList()
               ..sort((a, b) => a['name'].toString().compareTo(b['name'])))
           : <Json>[];
       for (final r in results) {
-        tiles.add((f, l) => ruleRow(r, first: f, last: l));
+        tiles.add(() => ruleRow(r));
       }
       for (final item in top) {
         final id = item['id'] as String;
         if (!item.containsKey('accounts')) {
-          tiles.add((f, l) => ruleRow(item, first: f, last: l));
+          tiles.add(() => ruleRow(item));
           continue;
         }
         final members = store.ordered(
@@ -403,13 +390,11 @@ class _FolderViewState extends State<FolderView> {
         );
         final expanded = expandByDefault ^ toggled.contains(id);
         tiles.add(
-          (f, l) => GroupRow(
+          () => GroupRow(
             key: ValueKey('group-$id'),
             store: store,
             group: item,
             members: members,
-            first: f,
-            last: l,
             expanded: expanded,
             dimmed: mode == Mode.select,
             onTap: () {
@@ -429,7 +414,7 @@ class _FolderViewState extends State<FolderView> {
         );
         if (expanded) {
           for (final m in members) {
-            tiles.add((f, l) => ruleRow(m, first: false, last: l, indent: 38));
+            tiles.add(() => ruleRow(m, indent: 24));
           }
         }
       }
@@ -710,7 +695,6 @@ class _FolderViewState extends State<FolderView> {
                 ),
               ],
             );
-            final first = index == 0, last = index == top.length - 1;
             return KeyedSubtree(
               key: ValueKey(item['id']),
               child: item.containsKey('accounts')
@@ -720,8 +704,6 @@ class _FolderViewState extends State<FolderView> {
                       members: scoped
                           .where((r) => r['group'] == item['id'])
                           .toList(),
-                      first: first,
-                      last: last,
                       expanded: false,
                       onTap: () {},
                       trailing: handle,
@@ -729,8 +711,6 @@ class _FolderViewState extends State<FolderView> {
                   : RuleRow(
                       store: store,
                       rule: item,
-                      first: first,
-                      last: last,
                       onTap: () {},
                       trailing: handle,
                     ),
@@ -740,7 +720,7 @@ class _FolderViewState extends State<FolderView> {
       } else {
         list = SliverList.builder(
           itemCount: tiles.length,
-          itemBuilder: (context, i) => tiles[i](i == 0, i == tiles.length - 1),
+          itemBuilder: (context, i) => tiles[i](),
         );
       }
 
@@ -780,10 +760,10 @@ class _FolderViewState extends State<FolderView> {
                 onChanged: (v) => setState(() => query = v),
               ),
             if (!home && !reordering && top.isNotEmpty)
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
             if (home && searching && results.isNotEmpty)
               SectionHeader(tr('搜索结果'), note: '${results.length}'),
-            if (reordering) const SizedBox(height: 12),
+            if (reordering) const SizedBox(height: 8),
             ...homeChildren,
             if (empty) emptyHint,
           ]),
