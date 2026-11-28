@@ -50,14 +50,14 @@ The reminder plan is only shown inside the app. **System notifications, exact ti
 
 ## Download
 
-Current version: [**rc0.0.7**](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.7) (0.0.7-rc.1+11). See [all releases](https://github.com/SteamDoge/aspan/releases) for changes and packages.
+Current version: [**rc0.0.8**](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.8) (0.0.8-rc.1+12). See [all releases](https://github.com/SteamDoge/aspan/releases) for changes and packages.
 
 | Platform | Download | Which one |
 | --- | --- | --- |
-| Android 7.0+ · ARM64 | [![APK ARM64](https://img.shields.io/badge/APK-ARM64-168039?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.7/ASpan-rc0.0.7-android-arm64-v8a.apk) | Most phones |
-| Android 7.0+ · x86_64 | [![APK x86_64](https://img.shields.io/badge/APK-x86__64-45BF55?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.7/ASpan-rc0.0.7-android-x86_64.apk) | x86_64 devices and emulators |
+| Android 7.0+ · ARM64 | [![APK ARM64](https://img.shields.io/badge/APK-ARM64-168039?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.8/ASpan-rc0.0.8-android-arm64-v8a.apk) | Most phones |
+| Android 7.0+ · x86_64 | [![APK x86_64](https://img.shields.io/badge/APK-x86__64-45BF55?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.8/ASpan-rc0.0.8-android-x86_64.apk) | x86_64 devices and emulators |
 
-<sub>This version has Android packages only; the latest Windows portable package is in [rc0.0.5](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.5) (extract the whole folder and keep the DLLs and `data/`; it is not code-signed). There are no ARMv7, Windows ARM64, macOS, Linux or iOS packages yet. The full device matrix has not been verified; see the [release](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.7) for details. Check packages against [SHA256SUMS](https://github.com/SteamDoge/aspan/releases/download/rc0.0.7/SHA256SUMS).</sub>
+<sub>This version has Android packages only; the latest Windows portable package is in [rc0.0.5](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.5) (extract the whole folder and keep the DLLs and `data/`; it is not code-signed). There are no ARMv7, Windows ARM64, macOS, Linux or iOS packages yet. The full device matrix has not been verified; see the [release](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.8) for details. Check packages against [SHA256SUMS](https://github.com/SteamDoge/aspan/releases/download/rc0.0.8/SHA256SUMS).</sub>
 
 ## Getting started
 

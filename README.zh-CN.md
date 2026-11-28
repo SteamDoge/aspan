@@ -50,14 +50,14 @@
 
 ## 下载
 
-当前版本：[**rc0.0.7**](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.7)（0.0.7-rc.1+11）。在 [所有版本](https://github.com/SteamDoge/aspan/releases) 查看更新与安装包。
+当前版本：[**rc0.0.8**](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.8)（0.0.8-rc.1+12）。在 [所有版本](https://github.com/SteamDoge/aspan/releases) 查看更新与安装包。
 
 | 平台 | 下载 | 选择说明 |
 | --- | --- | --- |
-| Android 7.0+ · ARM64 | [![APK ARM64](https://img.shields.io/badge/APK-ARM64-168039?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.7/ASpan-rc0.0.7-android-arm64-v8a.apk) | 大多数手机选择此版本 |
-| Android 7.0+ · x86_64 | [![APK x86_64](https://img.shields.io/badge/APK-x86__64-45BF55?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.7/ASpan-rc0.0.7-android-x86_64.apk) | x86_64 设备／模拟器 |
+| Android 7.0+ · ARM64 | [![APK ARM64](https://img.shields.io/badge/APK-ARM64-168039?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.8/ASpan-rc0.0.8-android-arm64-v8a.apk) | 大多数手机选择此版本 |
+| Android 7.0+ · x86_64 | [![APK x86_64](https://img.shields.io/badge/APK-x86__64-45BF55?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.8/ASpan-rc0.0.8-android-x86_64.apk) | x86_64 设备／模拟器 |
 
-<sub>本版只有 Android 安装包；最新的 Windows 便携包在 [rc0.0.5](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.5)（须完整解压，保留 DLL 与 `data/`，未做代码签名）。当前没有 ARMv7、Windows ARM64、macOS、Linux 或 iOS 版本。完整设备矩阵尚未验收，范围见 [Release](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.7)。安装包可用 [SHA256SUMS](https://github.com/SteamDoge/aspan/releases/download/rc0.0.7/SHA256SUMS) 校验。</sub>
+<sub>本版只有 Android 安装包；最新的 Windows 便携包在 [rc0.0.5](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.5)（须完整解压，保留 DLL 与 `data/`，未做代码签名）。当前没有 ARMv7、Windows ARM64、macOS、Linux 或 iOS 版本。完整设备矩阵尚未验收，范围见 [Release](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.8)。安装包可用 [SHA256SUMS](https://github.com/SteamDoge/aspan/releases/download/rc0.0.8/SHA256SUMS) 校验。</sub>
 
 ## 使用
 
