@@ -478,6 +478,10 @@ class _RuleEditorState extends State<RuleEditor> {
   );
 
   Json draft() {
+    // Only shown fields are validated, so a hidden one keeps the value the
+    // editor opened with instead of whatever was typed before hiding it.
+    String number(String key, bool shown) =>
+        (shown ? field(key).text : initialText[key]!).trim();
     final selectedUnit = kind == 'money'
         ? unit
         : kind == 'count'
@@ -487,7 +491,7 @@ class _RuleEditorState extends State<RuleEditor> {
         ? 0
         : kind == 'money'
         ? widget.store.snapshot['money_units'][unit] as int
-        : int.parse(field('precision').text);
+        : int.parse(number('precision', resource && account == null));
     final amount = field('amount').text.trim();
     final recordsChange = resource && amount.isNotEmpty;
     return {
@@ -521,10 +525,10 @@ class _RuleEditorState extends State<RuleEditor> {
       'reminder': {
         'before': [...before],
         'on_day': onDay,
-        'grace_days': int.parse(field('grace').text),
-        'repeat_days': field('repeat').text.trim().isEmpty
+        'grace_days': int.parse(number('grace', timed)),
+        'repeat_days': number('repeat', timed).isEmpty
             ? null
-            : int.parse(field('repeat').text.trim()),
+            : int.parse(number('repeat', timed)),
       },
       'account': resource ? account : null,
       if (resource && account == null)

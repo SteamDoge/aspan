@@ -515,6 +515,9 @@ Future<void> copyEntry(BuildContext context, SpanStore store, String id) async {
     final response = await store.mutate('copy', {'id': id});
     if (!context.mounted) return;
     final copy = response['result'] as String;
+    // The snack bar outlives this page, so open the copy through the
+    // navigator rather than this page's context.
+    final navigator = Navigator.of(context);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -524,9 +527,16 @@ Future<void> copyEntry(BuildContext context, SpanStore store, String id) async {
           ),
           action: SnackBarAction(
             label: tr('查看'),
-            onPressed: () => isGroup
-                ? openGroup(context, store, copy)
-                : openRule(context, store, copy),
+            onPressed: () {
+              if (!navigator.mounted) return;
+              navigator.push(
+                MaterialPageRoute<void>(
+                  builder: (_) => isGroup
+                      ? GroupDetail(store: store, id: copy)
+                      : RuleDetail(store: store, id: copy),
+                ),
+              );
+            },
           ),
         ),
       );

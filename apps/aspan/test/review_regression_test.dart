@@ -14,13 +14,16 @@ import 'package:flutter_test/flutter_test.dart';
 class FailingApi extends NativeApi {
   FailingApi(super.root, {super.libraryPath});
   bool failSnapshot = false, failAfterWrite = false, failWrite = false;
+  int snapshotReads = 0;
   @override
   Future<dynamic> call(
     String method, {
     Json args = const {},
     int? revision,
     String? today,
+    bool snapshot = false,
   }) async {
+    if (method == 'snapshot') snapshotReads++;
     if (method == 'snapshot' && failSnapshot) throw const AspanError('刷新暂不可用');
     if (method != 'snapshot' && failWrite) throw const AspanError('原始业务错误');
     final result = await super.call(
@@ -28,7 +31,9 @@ class FailingApi extends NativeApi {
       args: args,
       revision: revision,
       today: today,
+      snapshot: snapshot && !failAfterWrite,
     );
+    // The write committed but no snapshot came back and reading one fails.
     if (method != 'snapshot' && failAfterWrite) failSnapshot = true;
     return result;
   }
@@ -52,6 +57,16 @@ void main() {
   tearDown(() async {
     store.dispose();
     await root.delete(recursive: true);
+  });
+
+  test('a write updates the cache from its own snapshot', () async {
+    api.snapshotReads = 0;
+    final response = await store.mutate('save_rule', {'name': '一次往返'});
+    expect(api.snapshotReads, 0);
+    expect(response.containsKey('snapshot'), isFalse);
+    expect(store.revision, response['revision']);
+    expect(store.rules.single['id'], response['result']);
+    expect(store.lastRefreshError, isNull);
   });
 
   test(
@@ -192,6 +207,38 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('a field hidden by turning dates off does not block saving', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RuleEditor(store: store, initial: const {'project': null}),
+      ),
+    );
+    final dynamic editor = tester.state(find.byType(RuleEditor));
+    await tester.enterText(find.byKey(const ValueKey('field-name')), '无日期');
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('field-grace')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(find.byKey(const ValueKey('field-grace')), 'abc');
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('toggle-timed')),
+      -300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const ValueKey('toggle-timed')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('field-grace')), findsNothing);
+    await tester.runAsync(() => editor.save() as Future<void>);
+    await tester.pumpAndSettle();
+    expect(store.rules.single['name'], '无日期');
+    expect(store.rules.single['schedule'], isNull);
+    expect(store.rules.single['reminder']['grace_days'], 0);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('merge conflict requires an explicit balance selection', (
     tester,

@@ -265,7 +265,7 @@ void main() {
 
     // Rule detail with its period card, schedule and resource card.
     final rule = store.rules.single['id'] as String;
-    await tester.tap(find.byKey(ValueKey('home-All rules-$rule')));
+    await tester.tap(find.byKey(ValueKey('home-all-$rule')));
     await tester.pumpAndSettle();
     expect(find.text('Complete and record'), findsOneWidget);
     await tester.scrollUntilVisible(

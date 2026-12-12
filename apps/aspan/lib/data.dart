@@ -49,6 +49,7 @@ class NativeApi {
     Json args = const {},
     int? revision,
     String? today,
+    bool snapshot = false,
   }) async {
     final request = jsonEncode({
       'root': root,
@@ -56,6 +57,7 @@ class NativeApi {
       'args': args,
       'revision': revision,
       'today': today ?? dateOnly(DateTime.now()),
+      if (snapshot) 'snapshot': true,
     });
     final path = libraryPath;
     final envelope = await Isolate.run(
@@ -115,9 +117,11 @@ class SpanStore extends ChangeNotifier {
   Json accountView(String id) => object(snapshot['account_views'][id]);
   String setting(String key, String fallback) =>
       state['settings'][key] as String? ?? fallback;
-  Future<void> _refresh() async {
+
+  /// Replaces the cache with [data], or with a fresh snapshot when null.
+  Future<void> _refresh([Object? data]) async {
     try {
-      final next = object(await api.call('snapshot'));
+      final next = object(data ?? await api.call('snapshot'));
       if (_disposed) return;
       snapshot = next;
       rules = objects(state['rules'])
@@ -158,12 +162,16 @@ class SpanStore extends ChangeNotifier {
       if (lastRefreshError != null) {
         throw AspanError(tr('数据尚未刷新，请先刷新本地数据再操作'));
       }
-      dynamic response;
+      Json response;
       try {
-        response = await api.call(
-          method,
-          args: args,
-          revision: baseRevision ?? revision,
+        // The write returns the committed snapshot, so no second read.
+        response = object(
+          await api.call(
+            method,
+            args: args,
+            revision: baseRevision ?? revision,
+            snapshot: true,
+          ),
         );
       } catch (_) {
         try {
@@ -174,8 +182,9 @@ class SpanStore extends ChangeNotifier {
         rethrow;
       }
       // A committed write remains successful even if the following read fails.
+      final next = response.remove('snapshot');
       try {
-        await _refresh();
+        await _refresh(next);
       } catch (_) {
         /* The shell displays stale data. */
       }

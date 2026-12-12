@@ -5,7 +5,7 @@ use std::io::{self, BufRead};
 fn main() {
     for line in io::stdin().lock().lines() {
         match line {
-            Ok(s) => println!("{}", aspan_bridge::invoke(&s)),
+            Ok(s) => println!("{}", aspan_bridge::invoke_json(&s)),
             Err(e) => {
                 eprintln!("{e}");
                 std::process::exit(1);

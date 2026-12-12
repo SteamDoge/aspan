@@ -12,6 +12,9 @@ fn day(s: &str) -> chrono::NaiveDate {
 fn now() -> chrono::NaiveDate {
     day("2026-10-25")
 }
+fn snap(s: &State, today: chrono::NaiveDate) -> Value {
+    serde_json::to_value(s.snapshot(today).unwrap()).unwrap()
+}
 fn run(s: &mut State, m: &str, a: Value) -> Value {
     s.apply(m, a, now()).unwrap()
 }
@@ -71,7 +74,7 @@ fn independent_rules_and_no_account_vs_zero() {
     assert!(s.rules[&a].account.is_some());
     assert!(s.rules[&b].account.is_none());
     assert_eq!(s.balance(s.rules[&a].account.as_ref().unwrap()).unwrap(), 0);
-    assert_eq!(s.snapshot(now()).unwrap()["summary"]["rules"], 2);
+    assert_eq!(snap(&s, now())["summary"]["rules"], 2);
 }
 #[test]
 fn shared_balance_100_plus_50_minus_18_and_idempotent() {
@@ -311,17 +314,11 @@ fn annual_fee_grace_and_reminder_ends_for_completed_occurrence() {
     };
     r.schedule.as_mut().unwrap().cycle = Cycle::Yearly;
     r.schedule.as_mut().unwrap().anchor = day("2025-11-15");
-    assert_eq!(
-        s.snapshot(day("2026-11-20")).unwrap()["views"][&a]["phase"],
-        "grace"
-    );
+    assert_eq!(snap(&s, day("2026-11-20"))["views"][&a]["phase"], "grace");
     let window_end = day("2026-11-15") + chrono::Duration::days(90);
+    assert_eq!(snap(&s, window_end)["views"][&a]["phase"], "grace");
     assert_eq!(
-        s.snapshot(window_end).unwrap()["views"][&a]["phase"],
-        "grace"
-    );
-    assert_eq!(
-        s.snapshot(window_end + chrono::Duration::days(1)).unwrap()["views"][&a]["phase"],
+        snap(&s, window_end + chrono::Duration::days(1))["views"][&a]["phase"],
         "overdue"
     );
     s.apply(
@@ -345,7 +342,7 @@ fn forecast_and_reopening_are_pure() {
     let aid = s.rules[&a].account.clone().unwrap();
     let before = serde_json::to_string(&s).unwrap();
     for _ in 0..3 {
-        s.snapshot(now()).unwrap();
+        snap(&s, now());
         s.forecast(&aid, now(), 24).unwrap();
         s.reminder_plan(now());
     }
@@ -471,7 +468,7 @@ fn long_reminder_window_keeps_current_repeat_nodes() {
             .any(|n| n["date"] == "2026-11-20")
     );
     assert_eq!(
-        s.snapshot(day("2026-11-20")).unwrap()["views"][&a]["next_reminder"],
+        snap(&s, day("2026-11-20"))["views"][&a]["next_reminder"],
         "2026-11-20"
     );
 }
@@ -523,7 +520,7 @@ fn tag_union_and_independent_maintenance() {
         .to_string();
     s.rules.get_mut(&a).unwrap().tags.insert(tag.clone());
     let g = merge(&mut s, &[a.clone(), b.clone()], json!({}));
-    assert_eq!(s.snapshot(now()).unwrap()["group_tags"][&g], json!([tag]));
+    assert_eq!(snap(&s, now())["group_tags"][&g], json!([tag]));
     run(
         &mut s,
         "event",
@@ -587,9 +584,11 @@ fn scale_2000_rules_20000_entries_and_events() {
     let start = std::time::Instant::now();
     s.validate().unwrap();
     let validation_ms = start.elapsed().as_millis();
+    // Time what the runtime does: build the view and serialize it to text.
     let start = std::time::Instant::now();
-    let snapshot = s.snapshot(now()).unwrap();
+    let text = serde_json::to_string(&s.snapshot(now()).unwrap()).unwrap();
     let snapshot_ms = start.elapsed().as_millis();
+    let snapshot: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(snapshot["summary"]["rules"], 2000);
     assert_eq!(
         snapshot["account_views"]["load-account-0"]["formatted"],
@@ -601,7 +600,8 @@ fn scale_2000_rules_20000_entries_and_events() {
     );
     assert!(snapshot_ms < 10000, "snapshot regressed: {snapshot_ms}ms");
     println!(
-        "scale: 2000 rules / 20000 entries / 20000 events; validate={validation_ms}ms snapshot={snapshot_ms}ms; profile=debug"
+        "scale: 2000 rules / 20000 entries / 20000 events; validate={validation_ms}ms snapshot={snapshot_ms}ms ({} bytes)",
+        text.len()
     );
 }
 
@@ -638,9 +638,9 @@ fn deleted_accounts_stop_home_attention_and_configuration_does_not_change_balanc
         json!({"id":aid,"name":"余额","low":"15","reference":"100"}),
     );
     assert_eq!(s.balance(&aid).unwrap(), 1000);
-    assert_eq!(s.snapshot(now()).unwrap()["summary"]["low_accounts"], 1);
+    assert_eq!(snap(&s, now())["summary"]["low_accounts"], 1);
     run(&mut s, "delete_rule", json!({"id":a}));
-    assert_eq!(s.snapshot(now()).unwrap()["summary"]["low_accounts"], 0);
+    assert_eq!(snap(&s, now())["summary"]["low_accounts"], 0);
     assert_eq!(s.balance(&aid).unwrap(), 1000);
 }
 
@@ -932,6 +932,41 @@ fn home_setting_accepts_only_known_layouts_and_existing_places() {
 }
 
 #[test]
+fn stored_settings_share_the_write_check_and_invalid_ones_fall_back() {
+    let mut s = State::default();
+    let tid = run(&mut s, "save_tag", json!({"name":"每年"}));
+    run(&mut s, "setting", json!({"key":"theme","value":"dark"}));
+    let home = format!("tag:{}", tid.as_str().unwrap());
+    run(&mut s, "setting", json!({"key":"home","value":home}));
+    // Missing settings (older data) are valid and use the defaults.
+    s.validate().unwrap();
+    assert!(!s.settings.contains_key("language"));
+    let valid = s.settings.clone();
+    // An unsupported value, a missing tag and an unknown key are each refused.
+    for (key, value) in [
+        ("language", "fr"),
+        ("home", "tag:missing"),
+        ("layout", "grid"),
+    ] {
+        let mut bad = s.clone();
+        bad.settings.insert(key.into(), value.into());
+        assert!(bad.validate().is_err(), "{key}={value}");
+        assert_eq!(bad.drop_invalid_settings(), vec![key.to_string()]);
+        let mut expected = valid.clone();
+        expected.remove(key);
+        assert_eq!(bad.settings, expected);
+        bad.validate().unwrap();
+    }
+    // A command cannot write what validation would reject.
+    let mut bad = s.clone();
+    bad.settings.insert("language".into(), "fr".into());
+    assert!(
+        bad.apply("setting", json!({"key":"theme","value":"light"}), now())
+            .is_err()
+    );
+}
+
+#[test]
 fn merge_preserves_common_project_and_confirms_every_destination_change() {
     let mut s = State::default();
     let pid = run(&mut s, "save_project", json!({"name":"家庭"}));
@@ -1051,4 +1086,105 @@ fn catalog_commands_keep_classifications_and_templates_consistent() {
     );
     run(&mut s, "delete_template", json!({"id":template}));
     s.validate().unwrap();
+}
+
+#[test]
+fn closing_a_period_never_lands_on_one_already_closed() {
+    let mut s = State::default();
+    let daily = |next: &str| json!({"anchor":"2026-10-20","next":next,"cycle":{"kind":"daily"}});
+    let r = run(
+        &mut s,
+        "save_rule",
+        json!({"name":"每日","schedule":daily("2026-10-22")}),
+    );
+    let r = r.as_str().unwrap().to_string();
+    run(
+        &mut s,
+        "event",
+        json!({"rule":r,"planned":"2026-10-22","status":"completed"}),
+    );
+    // Moving `next` back to an unhandled earlier day is allowed.
+    run(
+        &mut s,
+        "save_rule",
+        json!({"id":r,"name":"每日","schedule":daily("2026-10-21")}),
+    );
+    run(
+        &mut s,
+        "event",
+        json!({"rule":r,"planned":"2026-10-21","status":"completed"}),
+    );
+    assert_eq!(
+        s.rules[&r].schedule.as_ref().unwrap().next,
+        Some(day("2026-10-23"))
+    );
+}
+
+#[test]
+fn older_rules_without_calendar_anchor_stay_editable_while_processing() {
+    let mut s = State::default();
+    let a = rule(&mut s, "月费", None);
+    run(
+        &mut s,
+        "event",
+        json!({"rule":a,"planned":"2026-11-15","status":"processing"}),
+    );
+    s.rules
+        .get_mut(&a)
+        .unwrap()
+        .schedule
+        .as_mut()
+        .unwrap()
+        .calendar_anchor = None;
+    run(
+        &mut s,
+        "save_rule",
+        json!({"id":a,"name":"改名","schedule":{"anchor":"2026-10-15","next":"2026-11-15","cycle":{"kind":"monthly"}}}),
+    );
+    assert_eq!(s.rules[&a].name, "改名");
+    // A real change to the plan is still refused.
+    assert!(
+        s.apply(
+            "save_rule",
+            json!({"id":a,"name":"改名","schedule":{"anchor":"2026-10-15","next":"2026-11-15","cycle":{"kind":"yearly"}}}),
+            now()
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn manual_entry_retry_replays_after_its_rule_is_deleted() {
+    let mut s = State::default();
+    let r = rule(&mut s, "次卡", Some("10"));
+    let aid = s.rules[&r].account.clone().unwrap();
+    let request = json!({"account":aid,"action":"add","amount":"5","key":"retry","rule":r});
+    let first = run(&mut s, "resource", request.clone());
+    run(&mut s, "delete_rule", json!({"id":r}));
+    assert_eq!(run(&mut s, "resource", request), first);
+    assert_eq!(s.balance(&aid).unwrap(), 1500);
+}
+
+#[test]
+fn deeply_nested_template_config_is_refused() {
+    let mut s = State::default();
+    let mut junk = json!(0);
+    for _ in 0..40 {
+        junk = json!([junk]);
+    }
+    let before = s.clone();
+    assert!(
+        s.apply(
+            "save_template",
+            json!({"name":"深层","config":{"name":"深层","junk":junk}}),
+            now()
+        )
+        .is_err()
+    );
+    assert_eq!(s, before);
+    run(
+        &mut s,
+        "save_template",
+        json!({"name":"正常","config":{"name":"正常","schedule":{"anchor":"2026-10-15","next":"2026-11-15","cycle":{"kind":"calendar","dates":["2026-11-15"]}}}}),
+    );
 }

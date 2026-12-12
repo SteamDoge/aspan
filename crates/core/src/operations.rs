@@ -58,11 +58,64 @@ fn name(s: &str) -> Result<String> {
         Ok(s.into())
     }
 }
+/// The schedule as it plans dates: a missing calendar anchor (older data)
+/// means the start date, so filling it in is not a change.
+fn effective(schedule: &Option<calendar::Schedule>) -> Option<calendar::Schedule> {
+    schedule.clone().map(|mut s| {
+        s.calendar_anchor = Some(s.calendar_anchor.unwrap_or(s.anchor));
+        s
+    })
+}
+/// Nesting depth of a JSON value; template configs are bounded so the
+/// stored state always stays within the parser's recursion limit.
+fn depth(value: &Value) -> usize {
+    1 + match value {
+        Value::Array(items) => items.iter().map(depth).max().unwrap_or(0),
+        Value::Object(fields) => fields.values().map(depth).max().unwrap_or(0),
+        _ => 0,
+    }
+}
 fn copy_name(s: &str) -> String {
     format!("{} 副本", s.chars().take(197).collect::<String>())
 }
 
 impl State {
+    /// Whether `value` may be stored for `key`; `None` for an unknown key.
+    /// The `setting` command, validation and loading all use this check.
+    fn setting_allowed(&self, key: &str, value: &str) -> Option<bool> {
+        Some(match key {
+            "theme" => ["system", "light", "dark"].contains(&value),
+            "palette" => ["lucent", "folio", "edition", "nocturne"].contains(&value),
+            "sort" => ["manual", "reminder", "event", "remaining"].contains(&value),
+            "descending" => ["true", "false"].contains(&value),
+            // Interface language; `system` follows the device locales.
+            "language" => ["system", "zh-Hans", "en", "zh-Hant"].contains(&value),
+            // Home page: every rule by due date, grouped by folder or
+            // tag, or only one existing folder or tag.
+            "home" => match value.split_once(':') {
+                None => ["due", "project", "tag"].contains(&value),
+                Some(("project", pid)) => self.projects.contains_key(pid),
+                Some(("tag", tid)) => self.tags.contains_key(tid),
+                Some(_) => false,
+            },
+            _ => return None,
+        })
+    }
+    /// Removes settings that are unknown, unsupported or point at a missing
+    /// folder or tag, so they fall back to their defaults like a missing
+    /// setting from an older version. Returns the removed keys.
+    pub fn drop_invalid_settings(&mut self) -> Vec<String> {
+        let invalid: Vec<String> = self
+            .settings
+            .iter()
+            .filter(|(k, v)| self.setting_allowed(k, v) != Some(true))
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in &invalid {
+            self.settings.remove(key);
+        }
+        invalid
+    }
     pub fn balance(&self, account: &str) -> Result<i64> {
         if !self.accounts.contains_key(account) {
             return Err("账户不存在".into());
@@ -269,29 +322,11 @@ impl State {
             }
             "setting" => {
                 let key = text(&a, "key")?;
-                if !["theme", "palette", "sort", "descending", "home", "language"].contains(&key) {
-                    return Err("设置项不存在".into());
-                }
                 let value = text(&a, "value")?;
-                let valid = match key {
-                    "theme" => ["system", "light", "dark"].contains(&value),
-                    "palette" => ["lucent", "folio", "edition", "nocturne"].contains(&value),
-                    "sort" => ["manual", "reminder", "event", "remaining"].contains(&value),
-                    "descending" => ["true", "false"].contains(&value),
-                    // Interface language; `system` follows the device locales.
-                    "language" => ["system", "zh-Hans", "en", "zh-Hant"].contains(&value),
-                    // Home page: every rule by due date, grouped by folder or
-                    // tag, or only one existing folder or tag.
-                    "home" => match value.split_once(':') {
-                        None => ["due", "project", "tag"].contains(&value),
-                        Some(("project", pid)) => self.projects.contains_key(pid),
-                        Some(("tag", tid)) => self.tags.contains_key(tid),
-                        Some(_) => false,
-                    },
-                    _ => false,
-                };
-                if !valid {
-                    return Err("设置值无效".into());
+                match self.setting_allowed(key, value) {
+                    None => return Err("设置项不存在".into()),
+                    Some(false) => return Err("设置值无效".into()),
+                    Some(true) => {}
                 }
                 self.settings.insert(key.into(), value.into());
                 Ok(Value::Null)
@@ -406,10 +441,7 @@ impl State {
                 .occurrences
                 .get(&format!("{}@{planned}", old.id))
                 .is_some_and(|o| !o.status.closed());
-            if open
-                && serde_json::to_value(&old.schedule).unwrap()
-                    != serde_json::to_value(&d.schedule).unwrap()
-            {
+            if open && effective(&old.schedule) != effective(&d.schedule) {
                 return Err("本期正在处理，请先结束本期再修改周期".into());
             }
         }
@@ -533,9 +565,6 @@ impl State {
     fn resource(&mut self, a: Value, on: NaiveDate) -> Result<Value> {
         let aid = text(&a, "account")?.to_string();
         let ac = self.accounts.get(&aid).ok_or("账户不存在")?;
-        if ac.archived {
-            return Err("归档账户只允许审计纠正".into());
-        }
         let key = text(&a, "key")?.to_string();
         if key.is_empty() {
             return Err("操作标识不能为空".into());
@@ -543,15 +572,8 @@ impl State {
         let amount = ac.unit.parse(text(&a, "amount")?)?;
         let action = text(&a, "action")?;
         let rule: Option<String> = decode(a["rule"].clone())?;
-        if let Some(r) = &rule
-            && self
-                .rules
-                .get(r)
-                .is_none_or(|r| r.deleted || r.account.as_ref() != Some(&aid))
-        {
-            return Err("规则与账户不匹配".into());
-        }
         // Setting an absolute balance must replay the first result, not compute another delta.
+        // A retry replays even if the account was archived or the rule deleted since.
         let note = a["note"].as_str().unwrap_or("").to_string();
         let fingerprint = format!("{action}:{amount}:{note}");
         if let Some(e) = self.ledger.values().find(|e| e.key == key) {
@@ -559,6 +581,17 @@ impl State {
                 return Ok(json!(e.id));
             }
             return Err("操作标识已用于其他请求".into());
+        }
+        if ac.archived {
+            return Err("归档账户只允许审计纠正".into());
+        }
+        if let Some(r) = &rule
+            && self
+                .rules
+                .get(r)
+                .is_none_or(|r| r.deleted || r.account.as_ref() != Some(&aid))
+        {
+            return Err("规则与账户不匹配".into());
         }
         let delta = match action {
             "add" if amount > 0 => amount,
@@ -720,7 +753,7 @@ impl State {
             }
         }
         if status.closed() {
-            let next = schedule.after(
+            let mut next = schedule.after(
                 planned,
                 if status == Status::Completed {
                     actual
@@ -728,6 +761,16 @@ impl State {
                     planned
                 },
             )?;
+            // If `next` was edited back before periods already closed, step
+            // past them so the rule never lands on a closed period.
+            while let Some(day) = next
+                && self
+                    .occurrences
+                    .get(&format!("{rid}@{day}"))
+                    .is_some_and(|o| o.status.closed())
+            {
+                next = schedule.after(day, day)?;
+            }
             self.rules
                 .get_mut(&rid)
                 .unwrap()
@@ -1190,6 +1233,9 @@ impl State {
         }
         for t in self.templates.values() {
             name(&t.name)?;
+            if depth(&t.config) > 32 {
+                return Err("模板配置层级过深".into());
+            }
             let d: Draft = decode(t.config.clone())?;
             name(&d.name)?;
             if d.account.is_some() {
@@ -1201,6 +1247,13 @@ impl State {
             if d.tags.iter().any(|t| !self.tags.contains_key(t)) {
                 return Err("模板标签无效".into());
             }
+        }
+        if self
+            .settings
+            .iter()
+            .any(|(k, v)| self.setting_allowed(k, v) != Some(true))
+        {
+            return Err("设置项无效".into());
         }
         Ok(())
     }

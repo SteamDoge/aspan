@@ -77,18 +77,25 @@ class SettingsPage extends StatelessWidget {
                       final preview = await store.read('validate_backup', {
                         'path': path,
                       });
+                      var message = tr(
+                        '备份包含 {rules} 条规则、{accounts} 个账户、{history} 条历史。\n\n当前数据将被整体替换。',
+                        {
+                          'rules': preview['rules'],
+                          'accounts': preview['accounts'],
+                          'history': preview['history'],
+                        },
+                      );
+                      final ignored =
+                          (preview['ignored_settings'] as List?)?.length ?? 0;
+                      if (ignored > 0) {
+                        message +=
+                            '\n\n${tr('备份中有 {count} 项设置无效，恢复后使用默认值。', {'count': ignored})}';
+                      }
                       if (context.mounted &&
                           await confirm(
                             context,
                             tr('用此备份替换当前数据？'),
-                            tr(
-                              '备份包含 {rules} 条规则、{accounts} 个账户、{history} 条历史。\n\n当前数据将被整体替换。',
-                              {
-                                'rules': preview['rules'],
-                                'accounts': preview['accounts'],
-                                'history': preview['history'],
-                              },
-                            ),
+                            message,
                             action: tr('替换'),
                             destructive: true,
                           )) {

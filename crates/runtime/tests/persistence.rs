@@ -371,3 +371,122 @@ fn scale_backup_validation_and_restore_are_bounded_and_keep_all_records() {
     );
     assert_eq!(state(root), restored);
 }
+
+#[test]
+fn invalid_settings_in_old_data_and_backups_fall_back_to_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    call(
+        root,
+        "setting",
+        json!({"key":"theme","value":"dark"}),
+        Some(0),
+    );
+    let backup = root.join("settings.json");
+    call(root, "export", json!({"path":backup}), None);
+    let mut data: Value = serde_json::from_slice(&std::fs::read(&backup).unwrap()).unwrap();
+    data["state"]["settings"] =
+        json!({"theme":"dark","language":"fr","home":"tag:missing","layout":"grid"});
+    std::fs::write(&backup, data.to_string()).unwrap();
+    let preview = call(root, "validate_backup", json!({"path":backup}), None);
+    assert_eq!(
+        preview["data"]["ignored_settings"],
+        json!(["home", "language", "layout"])
+    );
+    assert_eq!(
+        call(root, "restore", json!({"path":backup}), Some(1))["ok"],
+        true
+    );
+    assert_eq!(state(root)["settings"], json!({"theme":"dark"}));
+    // A backup from a version without settings stays valid.
+    data["state"].as_object_mut().unwrap()["settings"] = json!({});
+    std::fs::write(&backup, data.to_string()).unwrap();
+    let preview = call(root, "validate_backup", json!({"path":backup}), None);
+    assert_eq!(preview["data"]["ignored_settings"], json!([]));
+    // A database holding invalid settings still opens; the next write stores the cleaned state.
+    let db = rusqlite::Connection::open(root.join("aspan.sqlite3")).unwrap();
+    let mut payload = state(root);
+    payload["settings"]["language"] = json!("fr");
+    db.execute("UPDATE app_state SET payload=?1", [payload.to_string()])
+        .unwrap();
+    assert_eq!(state(root)["settings"], json!({"theme":"dark"}));
+    call(
+        root,
+        "setting",
+        json!({"key":"sort","value":"event"}),
+        Some(2),
+    );
+    let stored: String = db
+        .query_row("SELECT payload FROM app_state", [], |r| r.get(0))
+        .unwrap();
+    let stored: Value = serde_json::from_str(&stored).unwrap();
+    assert_eq!(stored["settings"], json!({"theme":"dark","sort":"event"}));
+}
+
+#[test]
+fn export_refuses_a_backup_that_could_not_be_imported() {
+    const LIMIT: usize = 50 * 1024 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let rule = call(root, "save_rule", json!({"name":"大备份"}), Some(0))["data"]["result"].clone();
+    let db = rusqlite::Connection::open(root.join("aspan.sqlite3")).unwrap();
+    let mut payload = state(root);
+    let pad = |payload: &mut Value, len: usize| {
+        payload["history"].as_array_mut().unwrap().push(json!({"id":"pad","subject":rule,"action":"note","date":"2026-10-01","detail":"x".repeat(len)}));
+        db.execute("UPDATE app_state SET payload=?1", [payload.to_string()])
+            .unwrap();
+        payload["history"].as_array_mut().unwrap().pop();
+    };
+    pad(&mut payload, 0);
+    let base = root.join("base.json");
+    let base_len = call(root, "export", json!({"path":base}), None)["data"]["bytes"]
+        .as_u64()
+        .unwrap() as usize;
+    for (target, ok) in [(LIMIT - 1, true), (LIMIT, true), (LIMIT + 1, false)] {
+        pad(&mut payload, target - base_len);
+        let path = root.join(format!("{target}.json"));
+        let result = call(root, "export", json!({"path":path}), None);
+        assert_eq!(result["ok"], ok, "{target}: {}", result["error"]);
+        if ok {
+            assert_eq!(std::fs::metadata(&path).unwrap().len() as usize, target);
+            assert_eq!(
+                call(root, "validate_backup", json!({"path":path}), None)["ok"],
+                true
+            );
+        } else {
+            assert!(!path.exists());
+            // An existing file at the destination is kept.
+            std::fs::write(&path, b"older backup").unwrap();
+            let result = call(root, "export", json!({"path":path,"overwrite":true}), None);
+            assert_eq!(result["ok"], false);
+            assert_eq!(std::fs::read(&path).unwrap(), b"older backup");
+        }
+    }
+}
+
+#[test]
+fn writes_can_return_the_committed_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let request = |method: &str, args: Value, revision: u64| {
+        invoke(&json!({"root":root,"method":method,"args":args,"revision":revision,"today":"2026-10-25","snapshot":true}).to_string())
+    };
+    let plain = call(root, "save_rule", json!({"name":"不带快照"}), Some(0));
+    assert!(plain["data"].get("snapshot").is_none());
+    let written = request("save_rule", json!({"name":"带快照"}), 1);
+    let data = &written["data"];
+    assert_eq!(data["revision"], 2);
+    assert_eq!(data["snapshot"]["state"]["revision"], 2);
+    assert_eq!(data["snapshot"]["state"], state(root));
+    assert_eq!(data["snapshot"]["summary"]["rules"], 2);
+    let backup = root.join("backup.json");
+    call(root, "export", json!({"path":backup}), None);
+    let restored = request("restore", json!({"path":backup}), 2);
+    assert_eq!(restored["data"]["result"], Value::Null);
+    assert_eq!(restored["data"]["revision"], 3);
+    assert_eq!(restored["data"]["snapshot"]["state"], state(root));
+    // A failed write returns only the error.
+    let stale = request("save_rule", json!({"name":"旧版本"}), 1);
+    assert_eq!(stale["code"], "revision_conflict");
+    assert!(stale.get("data").is_none());
+}

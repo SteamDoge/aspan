@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 ASpan contributors.
 
-use aspan_core::{Result, State, calendar::date};
+use aspan_core::{Result, State, calendar::date, view::Snapshot};
 use rusqlite::{Connection, TransactionBehavior, params};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     ffi::{CStr, CString, c_char},
@@ -20,7 +20,11 @@ struct Request {
     args: Value,
     today: String,
     revision: Option<u64>,
+    /// A write also returns the committed snapshot, saving a second read.
+    #[serde(default)]
+    snapshot: bool,
 }
+/// Imports refuse larger files, so exports refuse them too.
 const BACKUP_LIMIT: u64 = 50 * 1024 * 1024;
 const REVISION_CONFLICT: &str = "数据已变化或未提供版本，请关闭编辑后重新载入再试";
 
@@ -30,19 +34,41 @@ struct Backup {
     version: u32,
     state: State,
 }
+#[derive(Serialize)]
+struct BackupFile<'a> {
+    format: &'static str,
+    version: u32,
+    state: &'a State,
+}
+#[derive(Serialize)]
+struct Written<'a> {
+    result: Value,
+    revision: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    snapshot: Option<Snapshot<'a>>,
+}
 
+/// Parsed form of [`invoke_json`], for tests and Rust callers.
 pub fn invoke(input: &str) -> Value {
+    serde_json::from_str(&invoke_json(input)).expect("responses are valid JSON")
+}
+/// Handles one request and returns the response text. Successful data is
+/// serialized once, without an intermediate `Value` copy of the state.
+pub fn invoke_json(input: &str) -> String {
     match std::panic::catch_unwind(|| dispatch(input)) {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
+        Ok(Ok(data)) => format!(r#"{{"ok":true,"data":{data}}}"#),
         Ok(Err(error)) => {
-            json!({"ok":false,"code":if error == REVISION_CONFLICT {"revision_conflict"} else {"operation_failed"},"error":error})
+            json!({"ok":false,"code":if error == REVISION_CONFLICT {"revision_conflict"} else {"operation_failed"},"error":error}).to_string()
         }
         Err(_) => {
-            json!({"ok":false,"code":"core_panic","error":"核心异常，事务已回滚；原数据保留"})
+            json!({"ok":false,"code":"core_panic","error":"核心异常，事务已回滚；原数据保留"}).to_string()
         }
     }
 }
-fn dispatch(input: &str) -> Result<Value> {
+fn text<T: Serialize>(value: &T) -> Result<String> {
+    serde_json::to_string(value).map_err(|e| e.to_string())
+}
+fn dispatch(input: &str) -> Result<String> {
     let req: Request = serde_json::from_str(input).map_err(|e| format!("请求无效：{e}"))?;
     let today = date(&req.today)?;
     if !req.root.is_absolute() {
@@ -50,14 +76,14 @@ fn dispatch(input: &str) -> Result<Value> {
     }
     // Validation is independent of the currently open database, including a damaged one.
     if req.method == "validate_backup" {
-        let backup = read_backup(&absolute(&req.args, "path")?)?;
-        return Ok(
-            json!({"rules":backup.rules.values().filter(|r|!r.deleted).count(),"accounts":backup.accounts.len(),"history":backup.history.len(),"revision":backup.revision}),
+        let (backup, ignored) = read_backup(&absolute(&req.args, "path")?)?;
+        return text(
+            &json!({"rules":backup.rules.values().filter(|r|!r.deleted).count(),"accounts":backup.accounts.len(),"history":backup.history.len(),"revision":backup.revision,"ignored_settings":ignored}),
         );
     }
     // Parse and fully validate before reserving the write lock.
     let restore = if req.method == "restore" {
-        Some(read_backup(&absolute(&req.args, "path")?)?)
+        Some(read_backup(&absolute(&req.args, "path")?)?.0)
     } else {
         None
     };
@@ -105,7 +131,7 @@ fn dispatch(input: &str) -> Result<Value> {
         .map_err(|e| e.to_string())?;
         write_backup(&dest, &bytes, false)?;
         tx.commit().map_err(|e| e.to_string())?;
-        return Ok(json!({"path":dest,"bytes":bytes.len(),"validated":false}));
+        return text(&json!({"path":dest,"bytes":bytes.len(),"validated":false}));
     }
     let mut state: State =
         serde_json::from_str(&payload).map_err(|e| format!("数据无法读取，原文件保留：{e}"))?;
@@ -113,27 +139,48 @@ fn dispatch(input: &str) -> Result<Value> {
     if state.schema != 1 {
         return Err("不支持的数据版本，原数据保留".into());
     }
+    // Settings an older version left behind fall back to their defaults;
+    // the cleaned state is stored with the next write.
+    state.drop_invalid_settings();
     if req.method != "restore" {
         state.validate()?;
     }
+    let written = |result: Value, state: &State| {
+        text(&Written {
+            result,
+            revision: state.revision,
+            snapshot: req.snapshot.then(|| state.snapshot(today)).transpose()?,
+        })
+    };
     let result = match req.method.as_str() {
-        "snapshot" => state.snapshot(today)?,
-        "reminder_plan" => state.reminder_plan(today),
-        "forecast" => state.forecast(
+        "snapshot" => text(&state.snapshot(today)?)?,
+        "reminder_plan" => text(&state.reminder_plan(today))?,
+        "forecast" => text(&state.forecast(
             req.args["account"].as_str().ok_or("缺少账户")?,
             today,
             req.args["limit"].as_u64().unwrap_or(24) as usize,
-        )?,
-        "merge_plan" => state.merge_plan(
-            &serde_json::from_value::<Vec<String>>(req.args["rules"].clone())
-                .map_err(|e| e.to_string())?,
+        )?)?,
+        "merge_plan" => text(
+            &state.merge_plan(
+                &serde_json::from_value::<Vec<String>>(req.args["rules"].clone())
+                    .map_err(|e| e.to_string())?,
+            )?,
         )?,
         "export" => {
             let dest = export_destination(&req.args, &req.root)?;
-            let backup = json!({"format":"aspan-backup","version":1,"state":state});
+            let backup = BackupFile {
+                format: "aspan-backup",
+                version: 1,
+                state: &state,
+            };
             let bytes = serde_json::to_vec_pretty(&backup).map_err(|e| e.to_string())?;
+            // Check the final size before touching the destination, so an
+            // existing backup there is kept.
+            if bytes.len() as u64 > BACKUP_LIMIT {
+                return Err("备份将超过 50MB 导入上限，未导出；原有文件保持不变".into());
+            }
             write_backup(&dest, &bytes, req.args["overwrite"] == true)?;
-            json!({"path":dest,"bytes":bytes.len()})
+            text(&json!({"path":dest,"bytes":bytes.len()}))?
         }
         "restore" => {
             check_revision(req.revision, state.revision)?;
@@ -150,7 +197,7 @@ fn dispatch(input: &str) -> Result<Value> {
                 params![serde_json::to_string(&state).map_err(|e| e.to_string())?],
             )
             .map_err(|e| e.to_string())?;
-            state.snapshot(today)?
+            written(Value::Null, &state)?
         }
         method => {
             check_revision(req.revision, state.revision)?;
@@ -163,7 +210,7 @@ fn dispatch(input: &str) -> Result<Value> {
                 )
                 .map_err(|e| e.to_string())?;
             }
-            json!({"result":output,"revision":state.revision})
+            written(output, &state)?
         }
     };
     tx.commit().map_err(|e| e.to_string())?;
@@ -183,7 +230,9 @@ fn absolute(a: &Value, key: &str) -> Result<PathBuf> {
     }
     Ok(p)
 }
-fn read_backup(path: &Path) -> Result<State> {
+/// Reads and fully validates a backup. Settings it holds that this version
+/// does not accept are dropped and their keys returned.
+fn read_backup(path: &Path) -> Result<(State, Vec<String>)> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     if file.metadata().map_err(|e| e.to_string())?.len() > BACKUP_LIMIT {
         return Err("备份超过当前 50MB 导入上限".into());
@@ -199,9 +248,10 @@ fn read_backup(path: &Path) -> Result<State> {
     if data.format != "aspan-backup" || data.version != 1 {
         return Err("不支持的备份格式或版本".into());
     }
-    let state = data.state;
+    let mut state = data.state;
+    let ignored = state.drop_invalid_settings();
     state.validate()?;
-    Ok(state)
+    Ok((state, ignored))
 }
 
 fn export_destination(args: &Value, root: &Path) -> Result<PathBuf> {
@@ -245,14 +295,14 @@ fn write_backup(dest: &Path, bytes: &[u8], overwrite: bool) -> Result<()> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aspan_invoke_json(input: *const c_char) -> *mut c_char {
     let response = if input.is_null() {
-        json!({"ok":false,"error":"空请求"})
+        json!({"ok":false,"error":"空请求"}).to_string()
     } else {
         match unsafe { CStr::from_ptr(input) }.to_str() {
-            Ok(s) => invoke(s),
-            Err(_) => json!({"ok":false,"error":"请求不是 UTF-8"}),
+            Ok(s) => invoke_json(s),
+            Err(_) => json!({"ok":false,"error":"请求不是 UTF-8"}).to_string(),
         }
     };
-    CString::new(response.to_string())
+    CString::new(response)
         .expect("JSON has no NUL bytes")
         .into_raw()
 }

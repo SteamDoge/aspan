@@ -3,8 +3,22 @@
 
 use crate::{calendar::Schedule, *};
 use chrono::{Duration, NaiveDate};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Everything the client displays. It borrows the state and is serialized
+/// directly, so a large history is never copied into a `Value` tree.
+#[derive(Serialize)]
+pub struct Snapshot<'a> {
+    state: &'a State,
+    views: BTreeMap<String, Value>,
+    account_views: BTreeMap<String, Value>,
+    group_tags: BTreeMap<String, BTreeSet<String>>,
+    today: NaiveDate,
+    money_units: BTreeMap<&'static str, u8>,
+    summary: Value,
+}
 
 impl State {
     pub fn balances(&self) -> Result<BTreeMap<String, i64>> {
@@ -18,7 +32,7 @@ impl State {
             .map(|(id, n)| Ok((id, i64::try_from(n).map_err(|_| "余额超出范围")?)))
             .collect()
     }
-    pub fn snapshot(&self, today: NaiveDate) -> Result<Value> {
+    pub fn snapshot(&self, today: NaiveDate) -> Result<Snapshot<'_>> {
         let balances = self.balances()?;
         let active_accounts: BTreeSet<_> = self
             .rules
@@ -99,19 +113,27 @@ impl State {
             let segments=planned.zip(previous).map(|(p,start)| {let end=p.checked_add_signed(Duration::days(r.reminder.grace_days.into())).unwrap_or(p);let full=(end-start).num_days().max(1) as f64;let before=i64::from(*r.reminder.before.iter().max().unwrap_or(&0)).min((p-start).num_days().max(0));json!({"normal":((p-start).num_days()-before).max(0) as f64/full,"reminder":before as f64/full,"grace":r.reminder.grace_days as f64/full})});
             views.insert(r.id.clone(),json!({"planned":planned,"remaining_days":remaining,"phase":phase,"time_progress":time_progress,"next_reminder":next_reminder,"segments":segments,"account":r.account.as_ref().and_then(|a|accounts.get(a))}));
         }
-        let mut group_tags = BTreeMap::new();
-        for g in self.groups.values().filter(|g| !g.deleted) {
-            let tags: BTreeSet<_> = self
-                .rules
-                .values()
-                .filter(|r| !r.deleted && r.group.as_ref() == Some(&g.id))
-                .flat_map(|r| r.tags.iter().cloned())
-                .collect();
-            group_tags.insert(g.id.clone(), tags);
+        let mut group_tags: BTreeMap<_, BTreeSet<_>> = self
+            .groups
+            .values()
+            .filter(|g| !g.deleted)
+            .map(|g| (g.id.clone(), BTreeSet::new()))
+            .collect();
+        for r in self.rules.values().filter(|r| !r.deleted) {
+            if let Some(tags) = r.group.as_ref().and_then(|g| group_tags.get_mut(g)) {
+                tags.extend(r.tags.iter().cloned());
+            }
         }
-        Ok(
-            json!({"state":self,"views":views,"account_views":accounts,"group_tags":group_tags,"today":today,"money_units":MONEY_UNITS.iter().copied().collect::<BTreeMap<_,_>>(),"summary":{"rules":views.len(),"attention":views.values().filter(|v|["reminder","due","grace","overdue","processing"].contains(&v["phase"].as_str().unwrap_or(""))).count(),"low_accounts":self.accounts.values().filter(|ac|!ac.archived && active_accounts.contains(&ac.id) && accounts[&ac.id]["low"]==true).count()}}),
-        )
+        let summary = json!({"rules":views.len(),"attention":views.values().filter(|v|["reminder","due","grace","overdue","processing"].contains(&v["phase"].as_str().unwrap_or(""))).count(),"low_accounts":self.accounts.values().filter(|ac|!ac.archived && active_accounts.contains(&ac.id) && accounts[&ac.id]["low"]==true).count()});
+        Ok(Snapshot {
+            state: self,
+            views,
+            account_views: accounts,
+            group_tags,
+            today,
+            money_units: MONEY_UNITS.iter().copied().collect(),
+            summary,
+        })
     }
     /// Pure projection, bounded horizon and count. Never calls apply or inserts ledger entries.
     pub fn forecast(&self, account: &str, today: NaiveDate, limit: usize) -> Result<Value> {

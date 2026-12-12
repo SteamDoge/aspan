@@ -327,9 +327,9 @@ void main() {
     double top(String section, String id) =>
         tester.getTopLeft(find.byKey(ValueKey('home-$section-$id'))).dy;
     expect(find.textContaining(RegExp('^全部规则 ')), findsOneWidget);
-    expect(top('置顶', pinned), lessThan(top('全部规则', near)));
-    expect(top('全部规则', near), lessThan(top('全部规则', far)));
-    expect(top('全部规则', far), lessThan(top('全部规则', undated)));
+    expect(top('pinned', pinned), lessThan(top('all', near)));
+    expect(top('all', near), lessThan(top('all', far)));
+    expect(top('all', far), lessThan(top('all', undated)));
     expect(find.textContaining('条规则'), findsNothing);
 
     // The menu offers every layout and stores the choice in the Rust core.
@@ -347,14 +347,28 @@ void main() {
     }
     await tester.tap(find.text('按文件夹分组'));
     await until(tester, () => store.setting('home', 'due') == 'project');
-    expect(find.byKey(ValueKey('home-证件-$far')), findsOneWidget);
-    expect(find.byKey(ValueKey('home-未归类-$near')), findsOneWidget);
-    expect(top('证件', far), lessThan(top('未归类', near)));
+    expect(find.byKey(ValueKey('home-project-$folder-$far')), findsOneWidget);
+    expect(find.byKey(ValueKey('home-inbox-$near')), findsOneWidget);
+    expect(top('project-$folder', far), lessThan(top('inbox', near)));
 
     await menu('按标签分组');
     await until(tester, () => store.setting('home', 'due') == 'tag');
-    expect(find.byKey(ValueKey('home-#每年-$near')), findsOneWidget);
-    expect(find.byKey(ValueKey('home-无标签-$far')), findsOneWidget);
+    expect(find.byKey(ValueKey('home-tag-$tag-$near')), findsOneWidget);
+    expect(find.byKey(ValueKey('home-untagged-$far')), findsOneWidget);
+    // Two tags may share a name; a rule under both stays in both sections.
+    late String twin;
+    await tester.runAsync(() async {
+      twin = (await store.mutate('save_tag', {'name': '每年'}))['result'];
+      await store.mutate('save_rule', {
+        'id': near,
+        ...dated('近的', 20),
+        'tags': [tag, twin],
+      });
+    });
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('home-tag-$tag-$near')), findsOneWidget);
+    expect(find.byKey(ValueKey('home-tag-$twin-$near')), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
     // One folder is picked from a sheet.
     await menu('只看一个文件夹…');
@@ -363,7 +377,7 @@ void main() {
       tester,
       () => store.setting('home', 'due') == 'project:$folder',
     );
-    expect(find.byKey(ValueKey('home-证件-$far')), findsOneWidget);
+    expect(find.byKey(ValueKey('home-only-$far')), findsOneWidget);
     expect(find.text('近的'), findsNothing);
     expect(find.text('无日期'), findsNothing);
     expect(find.text('只看：证件'), findsNothing);
@@ -387,7 +401,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(ASpanApp(store: store));
     await tester.pumpAndSettle();
-    expect(find.byKey(ValueKey('home-全部规则-$undated')), findsOneWidget);
+    expect(find.byKey(ValueKey('home-all-$undated')), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

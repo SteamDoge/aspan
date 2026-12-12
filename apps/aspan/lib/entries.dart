@@ -204,7 +204,9 @@ class _FolderViewState extends State<FolderView> {
     }).toList()..sort((a, b) => byDue(store, a, b));
     final pinned = rules.where((r) => r['pinned'] == true).toList();
     final rest = rules.where((r) => r['pinned'] != true).toList();
-    List<Widget> section(String title, List<Json> list) => [
+    // Row keys use the section id: folder and tag names need not be unique,
+    // and a rule with several tags appears in several sections.
+    List<Widget> section(String id, String title, List<Json> list) => [
       SectionHeader(title, note: '${list.length}'),
       for (final r in list)
         ruleRow(
@@ -212,32 +214,38 @@ class _FolderViewState extends State<FolderView> {
           quick: quickPhases.contains(
             store.view(r['id'] as String)['phase'] as String,
           ),
-          key: ValueKey('home-$title-${r['id']}'),
+          key: ValueKey('home-$id-${r['id']}'),
         ),
     ];
-    final groups = <(String, List<Json>)>[
+    final groups = <(String, String, List<Json>)>[
       if (place != null)
-        (Folder(kind, place).title(store), rest)
+        ('only', Folder(kind, place).title(store), rest)
       else if (kind == 'project') ...[
         for (final p in store.projects)
           (
+            'project-${p['id']}',
             p['name'] as String,
             rest.where((r) => r['project'] == p['id']).toList(),
           ),
-        (tr('未归类'), rest.where((r) => r['project'] == null).toList()),
+        ('inbox', tr('未归类'), rest.where((r) => r['project'] == null).toList()),
       ] else if (kind == 'tag') ...[
         for (final t in [
           ...store.tags,
         ]..sort((a, b) => (a['name'] as String).compareTo(b['name'])))
           (
+            'tag-${t['id']}',
             '#${t['name']}',
             rest
                 .where((r) => List<String>.from(r['tags']).contains(t['id']))
                 .toList(),
           ),
-        (tr('无标签'), rest.where((r) => List.from(r['tags']).isEmpty).toList()),
+        (
+          'untagged',
+          tr('无标签'),
+          rest.where((r) => List.from(r['tags']).isEmpty).toList(),
+        ),
       ] else
-        (tr('全部规则'), rest),
+        ('all', tr('全部规则'), rest),
     ];
     final low = store.accounts
         .where(
@@ -266,9 +274,9 @@ class _FolderViewState extends State<FolderView> {
           ),
         ),
       ],
-      if (pinned.isNotEmpty) ...section(tr('置顶'), pinned),
-      for (final (title, list) in groups)
-        if (list.isNotEmpty) ...section(title, list),
+      if (pinned.isNotEmpty) ...section('pinned', tr('置顶'), pinned),
+      for (final (id, title, list) in groups)
+        if (list.isNotEmpty) ...section(id, title, list),
       if (place != null && rules.isEmpty && store.rules.isNotEmpty)
         EmptyState(
           tr('这里还没有规则'),
@@ -503,11 +511,11 @@ class _FolderViewState extends State<FolderView> {
                   case 'rename':
                     await renameProject(context, store, folder.id!);
                   case 'tag':
-                    await tagSheet(
-                      context,
-                      store,
-                      object(store.state['tags'][folder.id]),
-                    );
+                    // The tag may have been deleted while its folder is open.
+                    final tag = store.state['tags'][folder.id];
+                    if (tag != null) {
+                      await tagSheet(context, store, object(tag));
+                    }
                   case 'direction':
                     set('descending', descending == 'true' ? 'false' : 'true');
                   default:
