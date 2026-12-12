@@ -28,19 +28,19 @@
 
 订阅续费、证件到期、次数卡余量、家里设备的检查维护，往往分散在日历、备忘录和各个应用里，哪天该处理、还剩多少，很难一眼看清。ASpan 把这些都放进同一个本地应用：
 
-- **一眼看到接下来的事**：主页按下一次日期列出全部规则，余量不足和置顶的排在最前。
+- 主页默认先显示**余量不足的账户和置顶规则**，其余规则按下次到期日排列。
 - **日期和余量一起记**：周期旁边就是余额、次数和有效期。
 - **每次变动都留记录**：充值、扣费和纠错都有流水可查。
 - **不需要账号，不联网**：数据只保存在你的设备上。
 
-如果你想把各种按周期发生的事和剩余额度集中管理，它适合你。如果你需要系统通知、精确到时刻的提醒或多设备同步，目前还做不到。界面有简体中文、English 和繁體中文。支持 Android 7.0+ 和 Windows 10／11 x64。
+如果你想把各种按周期发生的事和剩余额度集中管理，它适合你。如果你需要系统通知、精确到时刻的提醒或多设备同步，目前还做不到。当前版本适用于 Android 7.0+。Windows 10／11 x64 提供的是较早版本，功能有所不同。
 
 ## 功能
 
 - **一个入口管理日常周期**：订阅缴费、待办、生日、检查维护、次数卡与证件有效期；内置 23 个场景模板，也可保存自己的模板。
 - **日期与资源一起看**：单次、日、周、月、年及完成后重置等周期，配合余额、次数和有效期，查看当前期进度与应用内提醒计划。
 - **把事情整理清楚**：用项目和标签分类，搜索全部规则，把相关规则合并展示，并保留各自的历史。
-- **每次变动都有记录**：确认完成、充值或扣费后记录流水；纠错保留原始记录与修正过程，预测不会直接记账。
+- 可以**只标记本期完成，保持余额不变**。纠错保留原始流水，预测不会改变余额。
 - **数据保存在本机**：导出和恢复完整 JSON 备份；恢复前先检查备份，并保留恢复前的检查点。
 - **适应手机与桌面**：澄光、纸境、墨序、曜夜四套配色，明暗模式可单独切换；窄屏用悬浮导航，宽屏用侧栏。
 - **三种界面语言**：简体中文、English、繁體中文，默认跟随系统语言，也可以手动指定。
@@ -50,14 +50,14 @@
 
 ## 下载
 
-当前版本：[**rc0.0.8**](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.8)（0.0.8-rc.1+12）。在 [所有版本](https://github.com/SteamDoge/aspan/releases) 查看更新与安装包。
+当前版本：[**rc0.0.9**](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.9)（0.0.9-rc.1+13）。在 [所有版本](https://github.com/SteamDoge/aspan/releases) 查看更新与安装包。
 
 | 平台 | 下载 | 选择说明 |
 | --- | --- | --- |
-| Android 7.0+ · ARM64 | [![APK ARM64](https://img.shields.io/badge/APK-ARM64-168039?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.8/ASpan-rc0.0.8-android-arm64-v8a.apk) | 大多数手机选择此版本 |
-| Android 7.0+ · x86_64 | [![APK x86_64](https://img.shields.io/badge/APK-x86__64-45BF55?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.8/ASpan-rc0.0.8-android-x86_64.apk) | x86_64 设备／模拟器 |
+| Android 7.0+ · ARM64 | [![APK ARM64](https://img.shields.io/badge/APK-ARM64-168039?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.9/ASpan-rc0.0.9-android-arm64-v8a.apk) | 大多数手机选择此版本 |
+| Android 7.0+ · x86_64 | [![APK x86_64](https://img.shields.io/badge/APK-x86__64-45BF55?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.9/ASpan-rc0.0.9-android-x86_64.apk) | x86_64 设备／模拟器 |
 
-<sub>本版只有 Android 安装包；最新的 Windows 便携包在 [rc0.0.5](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.5)（须完整解压，保留 DLL 与 `data/`，未做代码签名）。当前没有 ARMv7、Windows ARM64、macOS、Linux 或 iOS 版本。完整设备矩阵尚未验收，范围见 [Release](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.8)。安装包可用 [SHA256SUMS](https://github.com/SteamDoge/aspan/releases/download/rc0.0.8/SHA256SUMS) 校验。</sub>
+<sub>本版只有 Android 安装包。最新的 Windows 便携包在 [rc0.0.5](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.5)（须完整解压，保留 DLL 与 `data/`，未做代码签名）。当前没有 ARMv7、Windows ARM64、macOS、Linux 或 iOS 版本。本版两个 APK 均未在设备上运行，验证范围见 [Release](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.9)。安装包可用 [SHA256SUMS](https://github.com/SteamDoge/aspan/releases/download/rc0.0.9/SHA256SUMS) 校验。</sub>
 
 ## 使用
 
@@ -67,7 +67,7 @@
 
 **3 · 处理当前期。** 在 **主页** 查看需要处理的事项，标记完成、充值、扣费或跳过。<br><sub>右上角菜单可以让主页按文件夹或标签分组，或只看其中一个。</sub>
 
-**4 · 备份。** 在 **我的** 调整外观和语言、管理模板，并定期导出完整备份。
+**4 · 备份。** 在 **我的** 调整外观和语言、管理模板，并定期导出备份。恢复会整体替换当前数据，操作前请先导出一份副本。
 
 升级前先导出备份。旧版 Debug 签名的 Android 安装包不能被新版直接覆盖；卸载 Android 应用通常会清除数据，不要用卸载代替备份。
 
@@ -159,7 +159,7 @@ Windows 集成测试用 `pwsh -File scripts/native-check.ps1` 运行，使用独
 
 ASpan 不联网：不需要账号，不收集使用统计或崩溃报告，也没有任何会发送数据的功能。规则、流水和设置保存在本机的 SQLite 数据库中，只有你主动导出的 JSON 备份会离开应用。
 
-<sub>Windows 数据位于系统应用支持目录下的 `ASpan/v1/aspan.sqlite3`；Android 数据位于应用私有目录。备份导入上限 50 MiB。</sub>
+<sub>Windows 数据位于系统应用支持目录下的 `ASpan/v1/aspan.sqlite3`。Android 数据位于应用私有目录。备份导入和导出上限均为 50 MiB。JSON 备份未加密，请保存在可信位置。</sub>
 
 ## 反馈与贡献
 

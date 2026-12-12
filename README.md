@@ -28,19 +28,19 @@ An offline app for time and resource tracking, built with Flutter and Rust.
 
 Subscription renewals, document expiry dates, prepaid passes and home maintenance checks tend to live in different places: a calendar, a notes app, several other apps. It's hard to see what is due and how much is left. ASpan keeps them in one local app:
 
-- **See what comes next**: the Home page lists every rule by its next date, with low balances and pinned rules on top.
+- Home shows **low balances and pinned rules first** by default, then lists the other rules by their next date.
 - **Track dates and amounts together**: balances, counts and expiry dates sit next to each cycle.
 - **Keep a record of every change**: top-ups, charges and corrections all leave an entry you can review.
 - **No account, no network**: your data stays on your device.
 
-It's for you if you want recurring tasks and remaining amounts in one place. If you need system notifications, reminders at an exact time or sync between devices, it doesn't do that yet. The interface is in Simplified Chinese, English and Traditional Chinese. Runs on Android 7.0+ and Windows 10/11 x64.
+It's for you if you want recurring tasks and remaining amounts in one place. If you need system notifications, reminders at an exact time or sync between devices, it doesn't do that yet. The current release is for Android 7.0+. The earlier Windows 10/11 x64 package has a different feature set.
 
 ## Features
 
 - **One place for everyday cycles**: subscriptions and bills, to-dos, birthdays, maintenance checks, prepaid passes and document expiry dates; 23 built-in templates, and you can save your own.
 - **Dates and resources side by side**: one-off, daily, weekly, monthly, yearly and reset-on-completion cycles, with balances, counts and expiry dates; see progress in the current period and the in-app reminder plan.
 - **Stay organized**: group rules by project and tag, search all rules, and show related rules together while each keeps its own history.
-- **A record of every change**: confirming, topping up or charging adds an entry; corrections keep the original entry and the fix, and forecasts never write to the ledger.
+- You can **complete a period without changing the balance**. Corrections preserve the original entry. Forecasts never change your balance.
 - **Data stays on your device**: export and restore a full JSON backup; the backup is checked before restoring, and a checkpoint is kept from before the restore.
 - **Fits phones and desktops**: four color schemes, light and dark modes you can switch on their own, a floating navigation bar on narrow screens and a sidebar on wide ones.
 - **Three interface languages**: Simplified Chinese, English and Traditional Chinese; it follows your system language unless you pick one.
@@ -50,14 +50,14 @@ The reminder plan is only shown inside the app. **System notifications, exact ti
 
 ## Download
 
-Current version: [**rc0.0.8**](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.8) (0.0.8-rc.1+12). See [all releases](https://github.com/SteamDoge/aspan/releases) for changes and packages.
+Current version: [**rc0.0.9**](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.9) (0.0.9-rc.1+13). See [all releases](https://github.com/SteamDoge/aspan/releases) for changes and packages.
 
 | Platform | Download | Which one |
 | --- | --- | --- |
-| Android 7.0+ · ARM64 | [![APK ARM64](https://img.shields.io/badge/APK-ARM64-168039?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.8/ASpan-rc0.0.8-android-arm64-v8a.apk) | Most phones |
-| Android 7.0+ · x86_64 | [![APK x86_64](https://img.shields.io/badge/APK-x86__64-45BF55?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.8/ASpan-rc0.0.8-android-x86_64.apk) | x86_64 devices and emulators |
+| Android 7.0+ · ARM64 | [![APK ARM64](https://img.shields.io/badge/APK-ARM64-168039?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.9/ASpan-rc0.0.9-android-arm64-v8a.apk) | Most phones |
+| Android 7.0+ · x86_64 | [![APK x86_64](https://img.shields.io/badge/APK-x86__64-45BF55?logo=android)](https://github.com/SteamDoge/aspan/releases/download/rc0.0.9/ASpan-rc0.0.9-android-x86_64.apk) | x86_64 devices and emulators |
 
-<sub>This version has Android packages only; the latest Windows portable package is in [rc0.0.5](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.5) (extract the whole folder and keep the DLLs and `data/`; it is not code-signed). There are no ARMv7, Windows ARM64, macOS, Linux or iOS packages yet. The full device matrix has not been verified; see the [release](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.8) for details. Check packages against [SHA256SUMS](https://github.com/SteamDoge/aspan/releases/download/rc0.0.8/SHA256SUMS).</sub>
+<sub>This release contains Android packages only. The most recent Windows portable package is in [rc0.0.5](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.5) (unsigned, extract the whole folder and keep the DLLs and `data/`). There are no ARMv7, Windows ARM64, macOS, Linux or iOS packages yet. Neither APK for this release was run on a device. See the [release](https://github.com/SteamDoge/aspan/releases/tag/rc0.0.9) for details. Check packages against [SHA256SUMS](https://github.com/SteamDoge/aspan/releases/download/rc0.0.9/SHA256SUMS).</sub>
 
 ## Getting started
 
@@ -67,7 +67,7 @@ Current version: [**rc0.0.8**](https://github.com/SteamDoge/aspan/releases/tag/r
 
 **3 · Handle the current period.** On the **Home** page, see what is due and mark it done, top up, charge or skip it.<br><sub>The menu at the top right groups Home by folder or tag, or shows only one of them.</sub>
 
-**4 · Back up.** On the **Me** page, change the look and language, manage templates and export a full backup regularly.
+**4 · Back up.** In **Me**, choose your language and appearance, manage templates and export regular backups. Restoring a backup replaces all current data. Export a copy first.
 
 Export a backup before upgrading. An Android build signed with the old Debug key can't be upgraded in place by a new one. Uninstalling the Android app usually deletes its data, so don't uninstall in place of making a backup.
 
@@ -159,7 +159,7 @@ Run the Windows integration tests with `pwsh -File scripts/native-check.ps1`. Th
 
 ASpan doesn't go online. It needs no account, collects no usage statistics or crash reports, and has no feature that sends data anywhere. Rules, entries and settings are stored in a SQLite database on your device; only the JSON backups you export yourself leave the app.
 
-<sub>On Windows, data is stored at `ASpan/v1/aspan.sqlite3` in the system's application support folder; on Android, it is in the app's private storage. Backup imports are limited to 50 MiB.</sub>
+<sub>On Windows, data is stored at `ASpan/v1/aspan.sqlite3` in the system's application support folder. On Android, it is in the app's private storage. Backup imports and exports are limited to 50 MiB. JSON backups are unencrypted. Choose a trusted location.</sub>
 
 ## Feedback and contributing
 
