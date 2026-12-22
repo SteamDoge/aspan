@@ -1,7 +1,7 @@
 name: aspan
 description: Offline time and resource lifecycle manager.
 publish_to: none
-version: 0.0.9-rc.1+13
+version: 0.0.10-rc.1+14
 environment:
   sdk: ^3.13.5
   flutter: ">=3.47.7"
