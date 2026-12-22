@@ -4,7 +4,7 @@ ASpan application code is AGPL-3.0-only. Third-party components retain their ori
 
 Flutter-generated Android/Windows platform scaffolding and generated plugin registration retain the Flutter Authors' BSD-3-Clause terms: [licenses/a3a9fd82f800a473.txt](licenses/a3a9fd82f800a473.txt). ASpan-specific changes are covered by AGPL-3.0-only. The ASpan launcher derives from Material Icons; its font notice is retained below.
 
-The navigation glass, dock and shader were adapted from the same owner's AQuantum Reader project; no reader code, SDK, data or signing material is included. The owner-authorized AGPL grant covers these application components.
+The navigation glass, dock, shader and motion components were adapted from the same owner's AQuantum Reader project; no reader code, SDK, data or signing material is included. The owner-authorized AGPL grant covers these application components.
 
 Dual-licensed Rust packages use the MIT option where available; Unicode-3.0 obligations apply in addition for unicode-ident. The optional LGPL alternative for r-efi is not selected. SQLite is in the public domain. Flutter engine notices contain multiple upstream licenses and are retained in full.
 

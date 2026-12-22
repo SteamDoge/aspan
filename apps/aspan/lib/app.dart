@@ -11,6 +11,8 @@ import 'data.dart';
 import 'design.dart';
 import 'entries.dart';
 import 'navigation.dart';
+import 'navigation/navigation_destination.dart';
+import 'navigation/page_host.dart';
 import 'profile.dart';
 
 class ASpanApp extends StatefulWidget {
@@ -151,13 +153,13 @@ class _SpanShellState extends State<SpanShell> {
             : system == Brightness.dark
             ? const Color(0xCC000000)
             : const Color(0xE6FFFFFF);
-        Widget tabs = IndexedStack(
-          index: index,
-          children: [
-            FolderView(store: store, folder: Folder.home),
-            ProjectsPage(store: store),
-            SettingsPage(store: store),
-          ],
+        Widget tabs = PageHost(
+          selected: spanDestinations[index].id,
+          pages: {
+            'home': (_) => FolderView(store: store, folder: Folder.home),
+            'projects': (_) => ProjectsPage(store: store),
+            'profile': (_) => SettingsPage(store: store),
+          },
         );
         if (store.lastRefreshError != null) {
           tabs = Column(

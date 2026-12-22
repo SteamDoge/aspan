@@ -100,6 +100,16 @@ class _FolderViewState extends State<FolderView> {
   String query = '';
   Mode mode = Mode.browse;
   final Set<String> selected = {}, toggled = {};
+
+  /// Positions chosen in the reorder mode, shown until they are stored.
+  Map<String, int>? moved;
+
+  /// Lets rows of the reorder mode slide when a button moves them. A drag has
+  /// already put them in place, so it starts over with new keys.
+  final Map<String, GlobalKey> reorderKeys = {};
+
+  /// How the home rows were arranged last; null before the first build.
+  (bool, String)? arrangement;
   SpanStore get store => widget.store;
   Folder get folder => widget.folder;
 
@@ -169,13 +179,17 @@ class _FolderViewState extends State<FolderView> {
       leading: selecting && r['group'] == null
           ? Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: Icon(
-                selected.contains(id)
-                    ? Icons.check_circle
-                    : Icons.radio_button_unchecked,
-                color: selected.contains(id)
-                    ? Theme.of(context).colorScheme.primary
-                    : SpanColors.of(context).muted,
+              child: AnimatedSwitcher(
+                duration: Motion.duration(context, Motion.feedback),
+                child: Icon(
+                  key: ValueKey(selected.contains(id)),
+                  selected.contains(id)
+                      ? Icons.check_circle
+                      : Icons.radio_button_unchecked,
+                  color: selected.contains(id)
+                      ? Theme.of(context).colorScheme.primary
+                      : SpanColors.of(context).muted,
+                ),
               ),
             )
           : null,
@@ -189,7 +203,7 @@ class _FolderViewState extends State<FolderView> {
 
   /// Home: low resources and pinned rules first, then every rule of the
   /// chosen place by its next due date, as one list or grouped by folder or
-  /// tag (see [homeLayout]).
+  /// tag (see [homeLayout]). Every row has a key.
   List<Widget> homeSections() {
     final layout = homeLayout(store);
     final (kind, place) = switch (layout.split(':')) {
@@ -207,7 +221,7 @@ class _FolderViewState extends State<FolderView> {
     // Row keys use the section id: folder and tag names need not be unique,
     // and a rule with several tags appears in several sections.
     List<Widget> section(String id, String title, List<Json> list) => [
-      SectionHeader(title, note: '${list.length}'),
+      SectionHeader(key: ValueKey('home-$id'), title, note: '${list.length}'),
       for (final r in list)
         ruleRow(
           r,
@@ -257,10 +271,11 @@ class _FolderViewState extends State<FolderView> {
         .toList();
     return [
       if (low.isNotEmpty) ...[
-        SectionHeader(tr('余量不足')),
+        SectionHeader(key: const ValueKey('home-low'), tr('余量不足')),
         ...groupedTiles(
           low,
           (a, f, l) => GroupedTile(
+            key: ValueKey('home-low-${a['id']}'),
             first: f,
             last: l,
             onTap: () => openAccount(context, store, a['id'] as String),
@@ -279,6 +294,7 @@ class _FolderViewState extends State<FolderView> {
         if (list.isNotEmpty) ...section(id, title, list),
       if (place != null && rules.isEmpty && store.rules.isNotEmpty)
         EmptyState(
+          key: const ValueKey('home-empty'),
           tr('这里还没有规则'),
           message: tr('主页当前只显示「{place}」，可在右上角菜单改回全部规则。', {
             'place': Folder(kind, place).title(store),
@@ -363,43 +379,65 @@ class _FolderViewState extends State<FolderView> {
               for (final g in store.groups)
                 if (scoped.any((r) => r['group'] == g['id'] && matches(r))) g,
             ]);
+      if (moved case final moved?) {
+        int at(Json e) => moved[e['id']] ?? moved.length;
+        top.sort((a, b) => at(a).compareTo(at(b)));
+      }
       final expandByDefault =
           folder.kind == 'all' || folder.kind == 'tag' || searching;
       final viewRevision = store.revision;
 
-      void reorder(int oldIndex, int newIndex) {
+      Future<void> reorder(int oldIndex, int newIndex) async {
         if (!reordering || oldIndex == newIndex) return;
         final ids = top.map((e) => e['id'] as String).toList();
         ids.insert(newIndex, ids.removeAt(oldIndex));
-        perform(
+        final next = {for (final (i, id) in ids.indexed) id: i};
+        // Moves made before the last one is stored follow its revision.
+        final baseRevision = moved == null ? viewRevision : null;
+        setState(() => moved = next);
+        await perform(
           context,
           () =>
-              store.mutate('reorder', {'ids': ids}, baseRevision: viewRevision),
+              store.mutate('reorder', {'ids': ids}, baseRevision: baseRevision),
         );
+        if (mounted && identical(moved, next)) setState(() => moved = null);
       }
 
       // Entries and unfolded members, one card each, built lazily.
-      final tiles = <Widget Function()>[];
+      final rows = <(Key, WidgetBuilder)>[];
+      void addRule(Json r, {double indent = 0}) => rows.add((
+        ValueKey('rule-${r['id']}'),
+        (_) => ruleRow(r, indent: indent),
+      ));
       final results = home && searching
           ? (store.rules.where(matches).toList()
               ..sort((a, b) => a['name'].toString().compareTo(b['name'])))
           : <Json>[];
-      for (final r in results) {
-        tiles.add(() => ruleRow(r));
+      if (results.isNotEmpty) {
+        rows.add((
+          const ValueKey('results'),
+          (_) => SectionHeader(tr('搜索结果'), note: '${results.length}'),
+        ));
+      }
+      results.forEach(addRule);
+      if (home && !searching) {
+        rows.addAll([for (final row in homeSections()) (row.key!, (_) => row)]);
       }
       for (final item in top) {
         final id = item['id'] as String;
         if (!item.containsKey('accounts')) {
-          tiles.add(() => ruleRow(item));
+          addRule(item);
           continue;
         }
         final members = store.ordered(
           scoped.where((r) => r['group'] == id && matches(r)).toList(),
         );
         final expanded = expandByDefault ^ toggled.contains(id);
-        tiles.add(
-          () => GroupRow(
-            key: ValueKey('group-$id'),
+        final key = ValueKey('group-$id');
+        rows.add((
+          key,
+          (_) => GroupRow(
+            key: key,
             store: store,
             group: item,
             members: members,
@@ -419,19 +457,22 @@ class _FolderViewState extends State<FolderView> {
                   )
                 : null,
           ),
-        );
+        ));
         if (expanded) {
           for (final m in members) {
-            tiles.add(() => ruleRow(m, indent: 24));
+            addRule(m, indent: 24);
           }
         }
       }
 
       final count = home ? store.rules.length : top.length;
+      final empty = home
+          ? (searching ? results.isEmpty : store.rules.isEmpty)
+          : top.isEmpty;
       final emptyHint = searching
           ? EmptyState(tr('没有找到'), icon: Icons.search_off)
           : switch (folder.kind) {
-              'home' when store.rules.isEmpty => EmptyState(
+              'home' => EmptyState(
                 tr('还没有规则'),
                 icon: Icons.event_note_outlined,
                 action: FilledButton(
@@ -439,7 +480,6 @@ class _FolderViewState extends State<FolderView> {
                   child: Text(tr('新建规则')),
                 ),
               ),
-              'home' => const SizedBox.shrink(),
               'project' => EmptyState(
                 tr('文件夹是空的'),
                 icon: Icons.folder_open_outlined,
@@ -447,6 +487,7 @@ class _FolderViewState extends State<FolderView> {
               'inbox' => EmptyState(tr('没有未归类的规则')),
               _ => EmptyState(tr('这里还没有规则'), icon: Icons.event_note_outlined),
             };
+      if (empty) rows.add((const ValueKey('empty'), (_) => emptyHint));
 
       final layout = homeLayout(store);
       String? only(String kind) => layout.startsWith('$kind:')
@@ -619,7 +660,7 @@ class _FolderViewState extends State<FolderView> {
           ),
         ),
         Mode.select => SpanToolbar(
-          key: const ValueKey('select-bar'),
+          contentKey: const ValueKey('select-bar'),
           leading: TextButton(
             onPressed: () => setMode(Mode.browse),
             child: Text(tr('取消')),
@@ -650,7 +691,7 @@ class _FolderViewState extends State<FolderView> {
           ),
         ),
         Mode.reorder => SpanToolbar(
-          key: const ValueKey('reorder-bar'),
+          contentKey: const ValueKey('reorder-bar'),
           trailing: TextButton(
             key: const ValueKey('reorder-done'),
             onPressed: () => setMode(Mode.browse),
@@ -662,11 +703,14 @@ class _FolderViewState extends State<FolderView> {
         ),
       };
 
-      final Widget list;
+      Widget list;
       if (reordering) {
         list = SliverReorderableList(
           itemCount: top.length,
-          onReorderItem: reorder,
+          onReorderItem: (oldIndex, newIndex) {
+            reorderKeys.clear();
+            reorder(oldIndex, newIndex);
+          },
           proxyDecorator: (child, _, _) => Material(
             elevation: 8,
             color: Colors.transparent,
@@ -705,37 +749,50 @@ class _FolderViewState extends State<FolderView> {
             );
             return KeyedSubtree(
               key: ValueKey(item['id']),
-              child: item.containsKey('accounts')
-                  ? GroupRow(
-                      store: store,
-                      group: item,
-                      members: scoped
-                          .where((r) => r['group'] == item['id'])
-                          .toList(),
-                      expanded: false,
-                      onTap: () {},
-                      trailing: handle,
-                    )
-                  : RuleRow(
-                      store: store,
-                      rule: item,
-                      onTap: () {},
-                      trailing: handle,
-                    ),
+              child: MotionReflow(
+                key: reorderKeys[item['id'] as String] ??= GlobalKey(),
+                slot: Offset(0, index.toDouble()),
+                child: item.containsKey('accounts')
+                    ? GroupRow(
+                        store: store,
+                        group: item,
+                        members: scoped
+                            .where((r) => r['group'] == item['id'])
+                            .toList(),
+                        expanded: false,
+                        onTap: () {},
+                        trailing: handle,
+                      )
+                    : RuleRow(
+                        store: store,
+                        rule: item,
+                        onTap: () {},
+                        trailing: handle,
+                      ),
+              ),
             );
           },
         );
       } else {
-        list = SliverList.builder(
-          itemCount: tiles.length,
-          itemBuilder: (context, i) => tiles[i](),
+        list = MotionReflowSliver(rows: rows);
+      }
+      if (home) {
+        // The same rules arranged anew fade in as a whole; the title and the
+        // search field stay. The first arrangement is simply there.
+        final next = (searching, layout);
+        final same = arrangement == null || arrangement == next;
+        arrangement = next;
+        list = TweenAnimationBuilder(
+          key: ValueKey(next),
+          tween: Tween(begin: same ? 1.0 : 0.0, end: 1.0),
+          duration: Motion.duration(context, Motion.navigation),
+          curve: Motion.curve,
+          builder: (_, opacity, sliver) =>
+              SliverOpacity(opacity: opacity, sliver: sliver),
+          child: list,
         );
       }
 
-      final homeChildren = home && !searching ? homeSections() : <Widget>[];
-      final empty = home
-          ? (searching ? results.isEmpty : store.rules.isEmpty)
-          : top.isEmpty;
       final page = SpanPage(
         title: folder.title(store),
         titleKey: ValueKey('page-${folder.kind}'),
@@ -745,35 +802,40 @@ class _FolderViewState extends State<FolderView> {
             ? AddButton(key: const ValueKey('create-rule'), onPressed: compose)
             : null,
         actions: [
-          if (mode == Mode.select)
-            TextButton(
-              onPressed: () => setMode(Mode.browse),
-              child: Text(
-                tr('完成'),
-                style: const TextStyle(fontWeight: FontWeight.w700),
+          AnimatedSwitcher(
+            duration: Motion.duration(context, Motion.feedback),
+            layoutBuilder: (current, previous) => Stack(
+              alignment: AlignmentDirectional.centerEnd,
+              children: [...previous, ?current],
+            ),
+            child: switch (mode) {
+              Mode.browse => menu,
+              Mode.select => TextButton(
+                onPressed: () => setMode(Mode.browse),
+                child: Text(
+                  tr('完成'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
               ),
-            )
-          else if (mode == Mode.browse)
-            menu,
+              Mode.reorder => const SizedBox.shrink(),
+            },
+          ),
         ],
         onRefresh: () => perform(context, store.refresh),
         toolbar: toolbar,
         slivers: [
           boxes([
-            if (mode == Mode.browse)
-              SearchField(
-                key: const ValueKey('entry-search'),
-                controller: search,
-                hint: home ? tr('搜索全部规则') : tr('搜索'),
-                onChanged: (v) => setState(() => query = v),
-              ),
-            if (!home && !reordering && top.isNotEmpty)
-              const SizedBox(height: 8),
-            if (home && searching && results.isNotEmpty)
-              SectionHeader(tr('搜索结果'), note: '${results.length}'),
-            if (reordering) const SizedBox(height: 8),
-            ...homeChildren,
-            if (empty) emptyHint,
+            MotionReveal(
+              child: mode == Mode.browse
+                  ? SearchField(
+                      key: const ValueKey('entry-search'),
+                      controller: search,
+                      hint: home ? tr('搜索全部规则') : tr('搜索'),
+                      onChanged: (v) => setState(() => query = v),
+                    )
+                  : null,
+            ),
+            if (!home && top.isNotEmpty) const SizedBox(height: 8),
           ]),
           list,
         ],
@@ -857,44 +919,48 @@ class ProjectsPage extends StatelessWidget {
               last: true,
             ),
             SectionHeader(tr('文件夹'), large: false),
-            for (final p in store.projects)
-              row(
-                Folder.project(p['id'] as String),
-                Icons.folder_outlined,
-                p['name'] as String,
-                counts[p['id']] ?? 0,
-                first: p == store.projects.first,
-                onMenu: (position) async {
-                  final action = await showContextMenu<String>(
-                    context,
-                    position,
-                    title: p['name'] as String,
-                    sections: [
-                      [
-                        MenuAction(
-                          'rename',
-                          tr('重命名'),
-                          Icons.drive_file_rename_outline,
-                        ),
-                      ],
-                    ],
-                  );
-                  if (action == 'rename' && context.mounted) {
-                    await renameProject(context, store, p['id'] as String);
-                  }
-                },
-              ),
-            GroupedTile(
-              key: const ValueKey('folder-create'),
-              first: store.projects.isEmpty,
-              last: true,
-              indent: 52,
-              onTap: () => createProject(context, store),
-              child: ValueRow(
-                tr('新建文件夹'),
-                icon: Icons.create_new_folder_outlined,
-                color: theme.colorScheme.primary,
-              ),
+            MotionReflowColumn(
+              children: [
+                for (final p in store.projects)
+                  row(
+                    Folder.project(p['id'] as String),
+                    Icons.folder_outlined,
+                    p['name'] as String,
+                    counts[p['id']] ?? 0,
+                    first: p == store.projects.first,
+                    onMenu: (position) async {
+                      final action = await showContextMenu<String>(
+                        context,
+                        position,
+                        title: p['name'] as String,
+                        sections: [
+                          [
+                            MenuAction(
+                              'rename',
+                              tr('重命名'),
+                              Icons.drive_file_rename_outline,
+                            ),
+                          ],
+                        ],
+                      );
+                      if (action == 'rename' && context.mounted) {
+                        await renameProject(context, store, p['id'] as String);
+                      }
+                    },
+                  ),
+                GroupedTile(
+                  key: const ValueKey('folder-create'),
+                  first: store.projects.isEmpty,
+                  last: true,
+                  indent: 52,
+                  onTap: () => createProject(context, store),
+                  child: ValueRow(
+                    tr('新建文件夹'),
+                    icon: Icons.create_new_folder_outlined,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              ],
             ),
             if (store.tags.isNotEmpty) ...[
               SectionHeader(tr('标签'), large: false),
@@ -1026,7 +1092,7 @@ Future<bool> mergeDialog(
   bool approved = false;
   String projectName(String? id) =>
       id == null ? tr('未归类') : store.state['projects'][id]['name'] as String;
-  final result = await showDialog<Json>(
+  final result = await showMotionDialog<Json>(
     context: context,
     builder: (context) => TextControllerScope(
       initial: initialName,
@@ -1095,10 +1161,16 @@ Future<bool> mergeDialog(
                             horizontal: 4,
                           ),
                           selected: choices[bucket['unit_key']] == ac['id'],
-                          leading: Icon(
-                            choices[bucket['unit_key']] == ac['id']
-                                ? Icons.radio_button_checked
-                                : Icons.radio_button_unchecked,
+                          leading: AnimatedSwitcher(
+                            duration: Motion.duration(context, Motion.feedback),
+                            child: Icon(
+                              key: ValueKey(
+                                choices[bucket['unit_key']] == ac['id'],
+                              ),
+                              choices[bucket['unit_key']] == ac['id']
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_unchecked,
+                            ),
                           ),
                           title: Text(ac['name'] as String),
                           trailing: Text(
@@ -1119,20 +1191,23 @@ Future<bool> mergeDialog(
                           style: theme.textTheme.bodySmall,
                         ),
                       ),
-                    if (needsConfirmation(project))
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          value: approved,
-                          title: Text(
-                            tr('把所有成员移到「{place}」', {
-                              'place': projectName(project),
-                            }),
-                          ),
-                          onChanged: (v) => setState(() => approved = v!),
-                        ),
-                      ),
+                    MotionReveal(
+                      child: needsConfirmation(project)
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                value: approved,
+                                title: Text(
+                                  tr('把所有成员移到「{place}」', {
+                                    'place': projectName(project),
+                                  }),
+                                ),
+                                onChanged: (v) => setState(() => approved = v!),
+                              ),
+                            )
+                          : null,
+                    ),
                   ],
                 ),
               ),

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 ASpan contributors.
 
-import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'l10n/l10n.dart';
+import 'motion.dart';
 
 /// Palettes change color only; shape, typography and motion remain shared.
 /// The stored names are part of the settings contract and must not change.
@@ -213,8 +213,6 @@ ThemeData spanTheme(
       'sans-serif',
     ],
     visualDensity: VisualDensity.standard,
-    // Pressed rows tint instead of rippling, as on Apple platforms.
-    splashFactory: NoSplash.splashFactory,
   );
   RoundedRectangleBorder rounded(double r) =>
       RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
@@ -349,6 +347,7 @@ ThemeData spanTheme(
         textStyle: t.labelLarge,
         minimumSize: const Size(48, 46),
         padding: const EdgeInsets.symmetric(horizontal: 20),
+        foregroundBuilder: Motion.press,
         shape: rounded(12),
         elevation: 0,
       ),
@@ -358,6 +357,7 @@ ThemeData spanTheme(
         textStyle: t.labelLarge,
         minimumSize: const Size(48, 46),
         padding: const EdgeInsets.symmetric(horizontal: 18),
+        foregroundBuilder: Motion.press,
         foregroundColor: accent,
         backgroundColor: tokens.fill,
         side: BorderSide.none,
@@ -369,6 +369,7 @@ ThemeData spanTheme(
         minimumSize: const Size(44, 44),
         foregroundColor: accent,
         padding: const EdgeInsets.symmetric(horizontal: 10),
+        foregroundBuilder: Motion.press,
         shape: rounded(10),
         textStyle: t.labelLarge?.copyWith(
           fontSize: 16,
@@ -377,7 +378,8 @@ ThemeData spanTheme(
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
-      style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+      style: IconButton.styleFrom(minimumSize: const Size(44, 44))
+          .copyWith(foregroundBuilder: Motion.press),
     ),
     // The round add button shared with AQ.
     floatingActionButtonTheme: FloatingActionButtonThemeData(
@@ -388,16 +390,6 @@ ThemeData spanTheme(
       hoverElevation: 4,
       highlightElevation: 2,
       shape: const CircleBorder(),
-    ),
-    segmentedButtonTheme: SegmentedButtonThemeData(
-      style: SegmentedButton.styleFrom(
-        side: BorderSide(color: tokens.line),
-        backgroundColor: tokens.panel,
-        selectedBackgroundColor: tokens.soft,
-        selectedForegroundColor: accent,
-        shape: rounded(10),
-        visualDensity: VisualDensity.compact,
-      ),
     ),
     listTileTheme: ListTileThemeData(
       iconColor: accent,
@@ -472,13 +464,10 @@ ThemeData spanTheme(
     tooltipTheme: const TooltipThemeData(
       waitDuration: Duration(milliseconds: 450),
     ),
-    pageTransitionsTheme: const PageTransitionsTheme(
+    pageTransitionsTheme: PageTransitionsTheme(
       builders: {
-        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        for (final platform in TargetPlatform.values)
+          platform: MotionPageTransitions(fallbackColor: tokens.background),
       },
     ),
   );

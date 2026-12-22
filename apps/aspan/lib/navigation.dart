@@ -23,7 +23,6 @@ class SpanNavigation extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = SpanColors.of(context);
-    final reduced = MediaQuery.disableAnimationsOf(context);
     final height = LiquidNavigationDock.heightOf(context);
     final radius = BorderRadius.circular(rail ? 28 : 100);
     final buttons = [
@@ -66,7 +65,11 @@ class SpanNavigation extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     spanDestinations[i].name,
-                    style: const TextStyle(
+                    // Named here so it switches at once, like the icon.
+                    style: TextStyle(
+                      color: i == selected
+                          ? theme.colorScheme.primary
+                          : colors.muted,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -99,26 +102,40 @@ class SpanNavigation extends StatelessWidget {
                     size: 28,
                   ),
                   const SizedBox(height: 24),
-                  for (var i = 0; i < buttons.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: AnimatedContainer(
-                        duration: reduced
-                            ? Duration.zero
-                            : const Duration(milliseconds: 220),
-                        decoration: BoxDecoration(
-                          color: i == selected
-                              ? colors.soft
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: SizedBox(
-                          width: double.infinity,
-                          height: height,
-                          child: buttons[i],
+                  Stack(
+                    children: [
+                      Positioned.fill(
+                        child: SlidingHighlight(
+                          index: selected,
+                          count: buttons.length,
+                          axis: Axis.vertical,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: DecoratedBox(
+                              key: const ValueKey('rail-highlight'),
+                              decoration: BoxDecoration(
+                                color: colors.soft,
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                      Column(
+                        children: [
+                          for (final button in buttons)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: SizedBox(
+                                width: double.infinity,
+                                height: height,
+                                child: button,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),

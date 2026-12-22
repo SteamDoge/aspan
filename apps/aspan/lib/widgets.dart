@@ -8,23 +8,46 @@ import 'design.dart';
 
 /// Each rule and merged entry in a list is its own card; members of a merged
 /// entry sit indented beneath it.
-Widget _entryCard({
-  required Widget child,
-  required VoidCallback onTap,
-  void Function(Offset position)? onMenu,
-  bool selected = false,
-  double indent = 0,
-}) => Padding(
-  padding: EdgeInsets.fromLTRB(indent, 4, 0, 4),
-  child: GroupedTile(
-    first: true,
-    last: true,
-    selected: selected,
-    onTap: onTap,
-    onMenu: onMenu,
-    child: child,
-  ),
-);
+class _EntryCard extends StatelessWidget {
+  final Widget child;
+  final VoidCallback onTap;
+  final void Function(Offset position)? onMenu;
+  final bool selected;
+  final double indent;
+  const _EntryCard({
+    required this.child,
+    required this.onTap,
+    this.onMenu,
+    this.selected = false,
+    this.indent = 0,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final colors = SpanColors.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(indent, 4, 0, 4),
+      child: TweenAnimationBuilder(
+        tween: Tween(end: selected ? 1.0 : 0.0),
+        duration: Motion.duration(context, Motion.feedback),
+        builder: (context, selection, child) => Material(
+          color: Color.lerp(colors.panel, colors.soft, selection),
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: child,
+        ),
+        child: GestureDetector(
+          onLongPressStart: onMenu == null
+              ? null
+              : (d) => onMenu!(d.globalPosition),
+          onSecondaryTapDown: onMenu == null
+              ? null
+              : (d) => onMenu!(d.globalPosition),
+          child: MotionPressable(onTap: onTap, scale: .985, child: child),
+        ),
+      ),
+    );
+  }
+}
 
 /// One rule in a list: name with its status, one meta line led by the rule's
 /// icon, and a compact progress bar.
@@ -82,7 +105,7 @@ class RuleRow extends StatelessWidget {
     final progress = (v['time_progress'] ?? account?['progress']) as num?;
     return Semantics(
       selected: selected,
-      child: _entryCard(
+      child: _EntryCard(
         selected: selected,
         indent: indent,
         onTap: onTap,
@@ -276,9 +299,9 @@ class GroupRow extends StatelessWidget {
       if (shared.isNotEmpty) shared.join(' / '),
     ].join(' · ');
     return AnimatedOpacity(
-      duration: const Duration(milliseconds: 150),
-      opacity: dimmed ? .4 : 1,
-      child: _entryCard(
+      duration: Motion.duration(context, Motion.feedback),
+      opacity: dimmed ? .55 : 1,
+      child: _EntryCard(
         onTap: onTap,
         onMenu: onMenu,
         child: Row(
@@ -342,7 +365,8 @@ class GroupRow extends StatelessWidget {
                 onPressed: onToggle,
                 icon: AnimatedRotation(
                   turns: expanded ? .25 : 0,
-                  duration: const Duration(milliseconds: 180),
+                  duration: Motion.duration(context, Motion.navigation),
+                  curve: Motion.curve,
                   child: Icon(Icons.chevron_right, color: colors.muted),
                 ),
               )

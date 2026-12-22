@@ -9,9 +9,13 @@ import 'package:flutter/services.dart';
 
 import 'data.dart';
 import 'l10n/l10n.dart';
+import 'motion.dart';
+import 'motion_widgets.dart';
 import 'palette.dart';
 
 export 'l10n/l10n.dart';
+export 'motion.dart';
+export 'motion_widgets.dart';
 export 'palette.dart';
 
 // ---------------------------------------------------------------------------
@@ -209,7 +213,7 @@ Future<String?> askText(
   String? helper,
   String? action,
   TextInputType? keyboard,
-}) => showDialog<String>(
+}) => showMotionDialog<String>(
   context: context,
   builder: (context) => TextControllerScope(
     initial: initial,
@@ -297,7 +301,7 @@ Future<bool> confirm(
   String? action,
   bool destructive = false,
 }) async =>
-    await showDialog<bool>(
+    await showMotionDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(title, textAlign: TextAlign.center),
@@ -425,7 +429,7 @@ class _SpanPageState extends State<SpanPage> {
                 ),
                 title: AnimatedOpacity(
                   opacity: collapsed ? 1 : 0,
-                  duration: const Duration(milliseconds: 160),
+                  duration: Motion.duration(context, Motion.feedback),
                   child: Text(
                     widget.title,
                     maxLines: 1,
@@ -482,10 +486,10 @@ class _SpanPageState extends State<SpanPage> {
               child: view,
             );
           }
-          final fab = widget.floatingActionButton;
-          if (fab == null || keyboard) return view;
           // The body padding already covers this page's toolbar and, on the
           // tabs, the shell's dock; a Scaffold FAB would only clear the former.
+          // The stack stays when the button leaves: rebuilding the page around
+          // it would drop the focus of the field that opened the keyboard.
           final padding = MediaQuery.paddingOf(context);
           return Stack(
             children: [
@@ -493,7 +497,12 @@ class _SpanPageState extends State<SpanPage> {
               Positioned(
                 right: padding.right + 20,
                 bottom: padding.bottom + 16,
-                child: fab,
+                child: AnimatedSwitcher(
+                  duration: Motion.duration(context, Motion.navigation),
+                  transitionBuilder: (child, animation) =>
+                      ScaleTransition(scale: animation, child: child),
+                  child: keyboard ? null : widget.floatingActionButton,
+                ),
               ),
             ],
           );
@@ -507,10 +516,18 @@ class _SpanPageState extends State<SpanPage> {
 Widget boxes(List<Widget> children) => SliverList.list(children: children);
 
 /// Translucent bottom bar: an optional leading tool, a quiet center caption
-/// (usually the item count) and the primary compose action on the right.
+/// (usually the item count) and the primary compose action on the right. The
+/// bar itself stays; a new [contentKey] swaps what it holds.
 class SpanToolbar extends StatelessWidget {
+  final Key? contentKey;
   final Widget? leading, center, trailing;
-  const SpanToolbar({super.key, this.leading, this.center, this.trailing});
+  const SpanToolbar({
+    super.key,
+    this.contentKey,
+    this.leading,
+    this.center,
+    this.trailing,
+  });
   @override
   Widget build(BuildContext context) {
     final colors = SpanColors.of(context);
@@ -526,27 +543,33 @@ class SpanToolbar extends StatelessWidget {
           height: 50,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: leading ?? const SizedBox.shrink(),
+            child: AnimatedSwitcher(
+              duration: Motion.duration(context, Motion.navigation),
+              switchInCurve: Motion.arrive,
+              switchOutCurve: Motion.depart,
+              child: Row(
+                key: contentKey,
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: leading ?? const SizedBox.shrink(),
+                    ),
                   ),
-                ),
-                if (center != null)
-                  DefaultTextStyle.merge(
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(fontSize: 12.5),
-                    child: center!,
+                  if (center != null)
+                    DefaultTextStyle.merge(
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(fontSize: 12.5),
+                      child: center!,
+                    ),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: trailing ?? const SizedBox.shrink(),
+                    ),
                   ),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: trailing ?? const SizedBox.shrink(),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -606,16 +629,25 @@ class SearchField extends StatelessWidget {
             contentPadding: const EdgeInsets.symmetric(vertical: 9),
             prefixIcon: Icon(Icons.search, size: 20, color: colors.muted),
             prefixIconConstraints: const BoxConstraints(minWidth: 36),
-            suffixIcon: value.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: tr('清除搜索'),
-                    onPressed: () {
-                      controller.clear();
-                      onChanged('');
-                    },
-                    icon: Icon(Icons.cancel, size: 18, color: colors.muted),
-                  ),
+            // A fixed place, so the field does not grow with the button.
+            suffixIconConstraints: const BoxConstraints(),
+            suffixIcon: SizedBox(
+              width: 48,
+              height: 40,
+              child: AnimatedSwitcher(
+                duration: Motion.duration(context, Motion.feedback),
+                child: value.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: tr('清除搜索'),
+                        onPressed: () {
+                          controller.clear();
+                          onChanged('');
+                        },
+                        icon: Icon(Icons.cancel, size: 18, color: colors.muted),
+                      ),
+              ),
+            ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
               borderSide: BorderSide.none,
@@ -636,6 +668,12 @@ Future<T?> showSpanSheet<T>(BuildContext context, WidgetBuilder builder) =>
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(
+              duration: Motion.navigation,
+              reverseDuration: Motion.navigation,
+            ),
       builder: builder,
     );
 
@@ -692,6 +730,45 @@ class SheetBody extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Button label that gives way to a spinner while saving. The label keeps its
+/// place, so the button keeps its size; the handler ignores taps meanwhile
+/// instead of disabling the button, which would flash.
+class BusyLabel extends StatelessWidget {
+  final bool busy;
+  final Widget child;
+  const BusyLabel({super.key, required this.busy, required this.child});
+  @override
+  Widget build(BuildContext context) {
+    final duration = Motion.duration(context, Motion.feedback);
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        AnimatedOpacity(
+          opacity: busy ? 0 : 1,
+          duration: duration,
+          alwaysIncludeSemantics: true,
+          child: child,
+        ),
+        AnimatedSwitcher(
+          duration: duration,
+          child: busy
+              ? SizedBox(
+                  // A key, or the switcher takes both boxes for the same one.
+                  key: const ValueKey('busy'),
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: DefaultTextStyle.of(context).style.color,
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+      ],
     );
   }
 }
@@ -807,7 +884,8 @@ class SectionFooter extends StatelessWidget {
   );
 }
 
-/// A single grouped card. Rows inside are separated by inset hairlines.
+/// A single grouped card. Rows inside are separated by inset hairlines; the
+/// card grows and shrinks as rows come and go.
 class Panel extends StatelessWidget {
   final List<Widget> children;
   final EdgeInsetsGeometry padding;
@@ -833,9 +911,11 @@ class Panel extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: padding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: rows,
+        child: MotionReveal(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: rows,
+          ),
         ),
       ),
     );
@@ -846,7 +926,7 @@ class Panel extends StatelessWidget {
 /// card (rounded at the ends) and the hairline below it.
 class GroupedTile extends StatelessWidget {
   final Widget child;
-  final bool first, last, selected;
+  final bool first, last;
   final VoidCallback? onTap;
   final void Function(Offset position)? onMenu;
   final double indent;
@@ -855,7 +935,6 @@ class GroupedTile extends StatelessWidget {
     required this.child,
     this.first = false,
     this.last = false,
-    this.selected = false,
     this.onTap,
     this.onMenu,
     this.indent = 16,
@@ -868,7 +947,7 @@ class GroupedTile extends StatelessWidget {
       bottom: Radius.circular(last ? 12 : 0),
     );
     return Material(
-      color: selected ? colors.soft : colors.panel,
+      color: colors.panel,
       borderRadius: radius,
       clipBehavior: Clip.antiAlias,
       child: Column(

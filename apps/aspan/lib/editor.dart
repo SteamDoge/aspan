@@ -103,11 +103,9 @@ Future<void> openCreator(
   ) as List).map(object).toList();
   if (!context.mounted) return;
   final custom = objects(store.state['templates']);
-  final choice = await showModalBottomSheet<Json>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (context) => TemplatePicker(official: official, custom: custom),
+  final choice = await showSpanSheet<Json>(
+    context,
+    (context) => TemplatePicker(official: official, custom: custom),
   );
   if (choice != null && context.mounted) {
     choice['project'] = project;
@@ -552,6 +550,7 @@ class _RuleEditorState extends State<RuleEditor> {
   }
 
   Future<void> save() async {
+    if (busy) return;
     if (!form.currentState!.validate()) {
       setState(() => error = tr('请检查标出的内容'));
       return;
@@ -596,11 +595,13 @@ class _RuleEditorState extends State<RuleEditor> {
   }
 
   Future<void> pickDate({required bool isNext}) async {
-    final picked = await showDatePicker(
+    final picked = await showMotionDialog<DateTime>(
       context: context,
-      initialDate: DateTime.parse(isNext ? next : start),
-      firstDate: DateTime(1900),
-      lastDate: isNext ? DateTime(2200) : DateTime.parse(next),
+      builder: (_) => DatePickerDialog(
+        initialDate: DateTime.parse(isNext ? next : start),
+        firstDate: DateTime(1900),
+        lastDate: isNext ? DateTime(2200) : DateTime.parse(next),
+      ),
     );
     if (picked == null || !mounted) return;
     update(() {
@@ -666,14 +667,18 @@ class _RuleEditorState extends State<RuleEditor> {
         Callout(tr(widget.initial['guidance'] as String)),
         const SizedBox(height: 12),
       ],
-      if (error != null) ...[
-        Callout(
-          error!,
-          icon: Icons.error_outline,
-          color: theme.colorScheme.error,
-        ),
-        const SizedBox(height: 12),
-      ],
+      MotionReveal(
+        child: error == null
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Callout(
+                  error!,
+                  icon: Icons.error_outline,
+                  color: theme.colorScheme.error,
+                ),
+              ),
+      ),
       Panel(
         children: [
           TextFormField(
@@ -751,72 +756,86 @@ class _RuleEditorState extends State<RuleEditor> {
           ],
         ],
       ),
-      if (timed && ended)
-        SectionFooter(tr('点按日期重新安排。'))
-      else if (timed && cycle == 'calendar')
-        SectionFooter(tr('第一个日期应与本期日期一致。')),
-      if (timed && !ended && daysToNext < 0) ...[
-        const SizedBox(height: 10),
-        Callout(
-          tr('日期早于今天，保存后会立即显示为逾期或处理窗口。'),
-          icon: Icons.warning_amber_rounded,
-          color: warningColor(context),
-        ),
-      ],
-
-      if (timed) ...[
-        SectionHeader(tr('提醒'), large: false),
-        Panel(
-          children: [
-            chips(tr('提前提醒'), [
-              for (final n in ({
-                30,
-                14,
-                7,
-                3,
-                1,
-                ...before,
-              }.toList()..sort((a, b) => b.compareTo(a))))
-                FilterChip(
-                  key: ValueKey('before-$n'),
-                  label: SpanChipLabel(
-                    n == 0 ? tr('当天') : tr('{n} 天', {'n': n}),
-                    selected: before.contains(n),
-                  ),
-                  selected: before.contains(n),
-                  onSelected: (v) => update(() {
-                    v ? before.add(n) : before.remove(n);
-                    before.sort((a, b) => b.compareTo(a));
-                  }),
+      MotionReveal(
+        child: timed && ended
+            ? SectionFooter(tr('点按日期重新安排。'))
+            : timed && cycle == 'calendar'
+            ? SectionFooter(tr('第一个日期应与本期日期一致。'))
+            : null,
+      ),
+      MotionReveal(
+        child: timed && !ended && daysToNext < 0
+            ? Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Callout(
+                  tr('日期早于今天，保存后会立即显示为逾期或处理窗口。'),
+                  icon: Icons.warning_amber_rounded,
+                  color: warningColor(context),
                 ),
-              ActionChip(
-                avatar: const Icon(Icons.add, size: 18),
-                label: Text(tr('自定义')),
-                onPressed: addReminderDay,
+              )
+            : null,
+      ),
+
+      MotionReveal(
+        child: !timed
+            ? null
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SectionHeader(tr('提醒'), large: false),
+                  Panel(
+                    children: [
+                      chips(tr('提前提醒'), [
+                        for (final n in ({
+                          30,
+                          14,
+                          7,
+                          3,
+                          1,
+                          ...before,
+                        }.toList()..sort((a, b) => b.compareTo(a))))
+                          FilterChip(
+                            key: ValueKey('before-$n'),
+                            label: SpanChipLabel(
+                              n == 0 ? tr('当天') : tr('{n} 天', {'n': n}),
+                              selected: before.contains(n),
+                            ),
+                            selected: before.contains(n),
+                            onSelected: (v) => update(() {
+                              v ? before.add(n) : before.remove(n);
+                              before.sort((a, b) => b.compareTo(a));
+                            }),
+                          ),
+                        ActionChip(
+                          avatar: const Icon(Icons.add, size: 18),
+                          label: Text(tr('自定义')),
+                          onPressed: addReminderDay,
+                        ),
+                      ]),
+                      SwitchRow(
+                        tr('当天提醒'),
+                        value: onDay,
+                        onChanged: (v) => update(() => onDay = v),
+                      ),
+                      input(
+                        'grace',
+                        tr('处理窗口'),
+                        numeric: true,
+                        required: true,
+                        suffix: tr('天'),
+                      ),
+                      input(
+                        'repeat',
+                        tr('窗口内重复'),
+                        numeric: true,
+                        hint: tr('不重复'),
+                        suffix: tr('天'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ]),
-            SwitchRow(
-              tr('当天提醒'),
-              value: onDay,
-              onChanged: (v) => update(() => onDay = v),
-            ),
-            input(
-              'grace',
-              tr('处理窗口'),
-              numeric: true,
-              required: true,
-              suffix: tr('天'),
-            ),
-            input(
-              'repeat',
-              tr('窗口内重复'),
-              numeric: true,
-              hint: tr('不重复'),
-              suffix: tr('天'),
-            ),
-          ],
-        ),
-      ],
+      ),
 
       SectionHeader(tr('资源'), large: false),
       Panel(
@@ -836,16 +855,15 @@ class _RuleEditorState extends State<RuleEditor> {
           if (resource && account == null) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-              child: SegmentedButton<String>(
+              child: SlidingSegments(
                 key: const ValueKey('account-kind'),
-                segments: [
-                  ButtonSegment(value: 'money', label: Text(tr('金额'))),
-                  ButtonSegment(value: 'count', label: Text(tr('次数'))),
-                  ButtonSegment(value: 'quantity', label: Text(tr('额度'))),
+                value: kind,
+                options: [
+                  ('money', tr('金额')),
+                  ('count', tr('次数')),
+                  ('quantity', tr('额度')),
                 ],
-                selected: {kind},
-                showSelectedIcon: false,
-                onSelectionChanged: (v) => update(() => kind = v.first),
+                onChanged: (v) => update(() => kind = v),
               ),
             ),
             if (kind == 'money')
@@ -970,17 +988,14 @@ class _RuleEditorState extends State<RuleEditor> {
               padding: const EdgeInsets.only(right: 6),
               child: TextButton(
                 key: const ValueKey('save-rule'),
-                onPressed: busy ? null : save,
-                child: busy
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(
-                        tr('保存'),
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
+                onPressed: save,
+                child: BusyLabel(
+                  busy: busy,
+                  child: Text(
+                    tr('保存'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
               ),
             ),
           ],

@@ -142,28 +142,30 @@ class SettingsPage extends StatelessWidget {
               child: InkWell(
                 key: const ValueKey('about'),
                 borderRadius: BorderRadius.circular(10),
-                onTap: () => showAboutDialog(
+                onTap: () => showMotionDialog<void>(
                   context: context,
-                  applicationName: 'ASpan',
-                  applicationVersion: releaseVersion,
-                  applicationIcon: Icon(
-                    Icons.all_inclusive,
-                    color: theme.colorScheme.primary,
-                    size: 36,
-                  ),
-                  children: [
-                    Text(
-                      tr(
-                        '还剩多少时间、还剩多少资源、什么时候需要处理，以及过去发生了什么。\n\n当前版本：纯日期与本地记录可用，系统通知和时刻/时区尚未实现。',
+                  builder: (_) => AboutDialog(
+                    applicationName: 'ASpan',
+                    applicationVersion: releaseVersion,
+                    applicationIcon: Icon(
+                      Icons.all_inclusive,
+                      color: theme.colorScheme.primary,
+                      size: 36,
+                    ),
+                    children: [
+                      Text(
+                        tr(
+                          '还剩多少时间、还剩多少资源、什么时候需要处理，以及过去发生了什么。\n\n当前版本：纯日期与本地记录可用，系统通知和时刻/时区尚未实现。',
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    SelectableText(
-                      tr('构建源码：{commit}', {
-                        'commit': _commit.isEmpty ? tr('开发工作区') : _commit,
-                      }),
-                    ),
-                  ],
+                      const SizedBox(height: 12),
+                      SelectableText(
+                        tr('构建源码：{commit}', {
+                          'commit': _commit.isEmpty ? tr('开发工作区') : _commit,
+                        }),
+                      ),
+                    ],
+                  ),
                 ),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 44),
@@ -239,21 +241,13 @@ class ThemeModeControl extends StatelessWidget {
   final SpanStore store;
   const ThemeModeControl({super.key, required this.store});
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: double.infinity,
-    child: SegmentedButton<String>(
-      key: const ValueKey('theme-mode'),
-      segments: [
-        ButtonSegment(value: 'system', label: Text(tr('跟随系统'))),
-        ButtonSegment(value: 'light', label: Text(tr('浅色'))),
-        ButtonSegment(value: 'dark', label: Text(tr('深色'))),
-      ],
-      selected: {store.setting('theme', 'system')},
-      showSelectedIcon: false,
-      onSelectionChanged: (v) => perform(
-        context,
-        () => store.mutate('setting', {'key': 'theme', 'value': v.first}),
-      ),
+  Widget build(BuildContext context) => SlidingSegments(
+    key: const ValueKey('theme-mode'),
+    value: store.setting('theme', 'system'),
+    options: [('system', tr('跟随系统')), ('light', tr('浅色')), ('dark', tr('深色'))],
+    onChanged: (v) => perform(
+      context,
+      () => store.mutate('setting', {'key': 'theme', 'value': v}),
     ),
   );
 }
@@ -352,7 +346,7 @@ class _PaletteRow extends StatelessWidget {
                 ),
                 AnimatedOpacity(
                   opacity: selected ? 1 : 0,
-                  duration: const Duration(milliseconds: 140),
+                  duration: Motion.duration(context, Motion.feedback),
                   child: Icon(
                     Icons.check,
                     size: 22,
@@ -421,7 +415,8 @@ Future<void> tagSheet(
                     child: InkResponse(
                       onTap: () => setState(() => color = c),
                       radius: 24,
-                      child: Container(
+                      child: AnimatedContainer(
+                        duration: Motion.duration(context, Motion.feedback),
                         width: 34,
                         height: 34,
                         decoration: BoxDecoration(
@@ -434,13 +429,15 @@ Future<void> tagSheet(
                             width: 2.5,
                           ),
                         ),
-                        child: color == c
-                            ? const Icon(
-                                Icons.check,
-                                size: 18,
-                                color: Colors.white,
-                              )
-                            : null,
+                        child: AnimatedOpacity(
+                          opacity: color == c ? 1 : 0,
+                          duration: Motion.duration(context, Motion.feedback),
+                          child: const Icon(
+                            Icons.check,
+                            size: 18,
+                            color: Colors.white,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -538,30 +535,33 @@ class TagManager extends StatelessWidget {
             if (store.tags.isEmpty)
               EmptyState(tr('还没有标签'), icon: Icons.sell_outlined)
             else
-              ...groupedTiles(
-                store.tags,
-                (t, f, l) => GroupedTile(
-                  first: f,
-                  last: l,
-                  indent: 44,
-                  onTap: () => openTag(context, store, t),
-                  onMenu: (_) => tagSheet(context, store, t),
-                  child: Row(
-                    children: [
-                      const SizedBox(width: 16),
-                      CircleAvatar(backgroundColor: tagColor(t), radius: 7),
-                      Expanded(
-                        child: ValueRow(
-                          t['name'] as String,
-                          value: '${counts[t['id']] ?? 0}',
-                          trailing: IconButton(
-                            tooltip: tr('编辑标签'),
-                            onPressed: () => tagSheet(context, store, t),
-                            icon: const Icon(Icons.info_outline, size: 20),
+              MotionReflowColumn(
+                children: groupedTiles(
+                  store.tags,
+                  (t, f, l) => GroupedTile(
+                    key: ValueKey('tag-${t['id']}'),
+                    first: f,
+                    last: l,
+                    indent: 44,
+                    onTap: () => openTag(context, store, t),
+                    onMenu: (_) => tagSheet(context, store, t),
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 16),
+                        CircleAvatar(backgroundColor: tagColor(t), radius: 7),
+                        Expanded(
+                          child: ValueRow(
+                            t['name'] as String,
+                            value: '${counts[t['id']] ?? 0}',
+                            trailing: IconButton(
+                              tooltip: tr('编辑标签'),
+                              onPressed: () => tagSheet(context, store, t),
+                              icon: const Icon(Icons.info_outline, size: 20),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -595,63 +595,72 @@ class TemplateManager extends StatelessWidget {
             else
               Panel(
                 children: [
-                  for (final t in templates)
-                    ListTile(
-                      title: Text(t['name'] as String),
-                      subtitle: Text(configSummary(object(t['config']))),
-                      onTap: () => push(
-                        context,
-                        RuleEditor(store: store, initial: templateConfig(t)),
-                      ),
-                      trailing: PopupMenuButton<String>(
-                        tooltip: tr('模板操作'),
-                        icon: const Icon(Icons.more_horiz_rounded),
-                        onSelected: (v) => perform(context, () async {
-                          final baseRevision = store.revision;
-                          if (v == 'rename') {
-                            final name = await askText(
-                              context,
-                              tr('重命名模板'),
-                              initial: t['name'] as String,
-                              action: tr('保存'),
-                            );
-                            if (name != null) {
-                              await store.mutate('save_template', {
-                                'id': t['id'],
-                                'name': name,
-                                'config': t['config'],
-                              }, baseRevision: baseRevision);
-                            }
-                          }
-                          if (v == 'delete' &&
-                              context.mounted &&
-                              await confirm(
-                                context,
-                                tr('删除模板「{name}」？', {'name': t['name']}),
-                                tr('已用它创建的规则不受影响。'),
-                                action: tr('删除'),
+                  MotionReflowColumn(
+                    divider: const Divider(indent: 16, height: 1),
+                    children: [
+                      for (final t in templates)
+                        ListTile(
+                          key: ValueKey(t['id']),
+                          title: Text(t['name'] as String),
+                          subtitle: Text(configSummary(object(t['config']))),
+                          onTap: () => push(
+                            context,
+                            RuleEditor(
+                              store: store,
+                              initial: templateConfig(t),
+                            ),
+                          ),
+                          trailing: PopupMenuButton<String>(
+                            tooltip: tr('模板操作'),
+                            icon: const Icon(Icons.more_horiz_rounded),
+                            onSelected: (v) => perform(context, () async {
+                              final baseRevision = store.revision;
+                              if (v == 'rename') {
+                                final name = await askText(
+                                  context,
+                                  tr('重命名模板'),
+                                  initial: t['name'] as String,
+                                  action: tr('保存'),
+                                );
+                                if (name != null) {
+                                  await store.mutate('save_template', {
+                                    'id': t['id'],
+                                    'name': name,
+                                    'config': t['config'],
+                                  }, baseRevision: baseRevision);
+                                }
+                              }
+                              if (v == 'delete' &&
+                                  context.mounted &&
+                                  await confirm(
+                                    context,
+                                    tr('删除模板「{name}」？', {'name': t['name']}),
+                                    tr('已用它创建的规则不受影响。'),
+                                    action: tr('删除'),
+                                    destructive: true,
+                                  )) {
+                                await store.mutate('delete_template', {
+                                  'id': t['id'],
+                                }, baseRevision: baseRevision);
+                              }
+                            }),
+                            itemBuilder: (_) => [
+                              menuItem(
+                                'rename',
+                                tr('重命名'),
+                                Icons.drive_file_rename_outline,
+                              ),
+                              menuItem(
+                                'delete',
+                                tr('删除'),
+                                Icons.delete_outline,
                                 destructive: true,
-                              )) {
-                            await store.mutate('delete_template', {
-                              'id': t['id'],
-                            }, baseRevision: baseRevision);
-                          }
-                        }),
-                        itemBuilder: (_) => [
-                          menuItem(
-                            'rename',
-                            tr('重命名'),
-                            Icons.drive_file_rename_outline,
+                              ),
+                            ],
                           ),
-                          menuItem(
-                            'delete',
-                            tr('删除'),
-                            Icons.delete_outline,
-                            destructive: true,
-                          ),
-                        ],
-                      ),
-                    ),
+                        ),
+                    ],
+                  ),
                 ],
               ),
           ]),

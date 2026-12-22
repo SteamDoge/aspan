@@ -672,14 +672,18 @@ Future<void> eventSheet(
         title: title,
         subtitle: '${rule['name']} · ${friendlyDate(planned)}',
         content: [
-          if (error != null) ...[
-            Callout(
-              error!,
-              icon: Icons.error_outline,
-              color: Theme.of(context).colorScheme.error,
-            ),
-            const SizedBox(height: 12),
-          ],
+          MotionReveal(
+            child: error == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Callout(
+                      error!,
+                      icon: Icons.error_outline,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+          ),
           if (status == 'completed')
             Panel(
               children: [
@@ -693,25 +697,28 @@ Future<void> eventSheet(
                       color: Theme.of(context).colorScheme.primary,
                     ),
                   ),
-                  onTap: busy
-                      ? null
-                      : () async {
-                          final d = await showDatePicker(
-                            context: context,
-                            initialDate: DateTime.parse(actual),
-                            firstDate: anchor,
-                            lastDate: today,
-                          );
-                          if (d != null && context.mounted) {
-                            setState(() => actual = dateOnly(d));
-                          }
-                        },
+                  onTap: () async {
+                    if (busy) return;
+                    final d = await showMotionDialog<DateTime>(
+                      context: context,
+                      builder: (_) => DatePickerDialog(
+                        initialDate: DateTime.parse(actual),
+                        firstDate: anchor,
+                        lastDate: today,
+                      ),
+                    );
+                    if (d != null && context.mounted) {
+                      setState(() => actual = dateOnly(d));
+                    }
+                  },
                 ),
                 if (effect != null)
                   SwitchListTile(
                     title: Text(effect),
                     value: record,
-                    onChanged: busy ? null : (v) => setState(() => record = v),
+                    onChanged: (v) {
+                      if (!busy) setState(() => record = v);
+                    },
                   ),
               ],
             )
@@ -720,37 +727,37 @@ Future<void> eventSheet(
         ],
         actions: [
           OutlinedButton(
-            onPressed: busy ? null : () => Navigator.pop(context, false),
+            onPressed: () {
+              if (!busy) Navigator.pop(context, false);
+            },
             child: Text(tr('取消')),
           ),
           FilledButton(
             key: const ValueKey('confirm-event'),
-            onPressed: busy
-                ? null
-                : () async {
-                    if (busy) return;
-                    setState(() {
-                      busy = true;
-                      error = null;
-                    });
-                    try {
-                      await store.mutate('event', {
-                        'rule': rule['id'],
-                        'planned': planned,
-                        'actual': actual,
-                        'status': status,
-                        'record': record,
-                      }, baseRevision: baseRevision);
-                      if (context.mounted) Navigator.pop(context, true);
-                    } catch (e) {
-                      if (context.mounted) {
-                        setState(() {
-                          busy = false;
-                          error = errorMessage(e);
-                        });
-                      }
-                    }
-                  },
+            onPressed: () async {
+              if (busy) return;
+              setState(() {
+                busy = true;
+                error = null;
+              });
+              try {
+                await store.mutate('event', {
+                  'rule': rule['id'],
+                  'planned': planned,
+                  'actual': actual,
+                  'status': status,
+                  'record': record,
+                }, baseRevision: baseRevision);
+                if (context.mounted) Navigator.pop(context, true);
+              } catch (e) {
+                if (context.mounted) {
+                  setState(() {
+                    busy = false;
+                    error = errorMessage(e);
+                  });
+                }
+              }
+            },
             child: Text(busy ? tr('正在保存…') : action),
           ),
         ],
@@ -942,12 +949,17 @@ class GroupDetail extends StatelessWidget {
           ],
         ],
         SectionHeader(tr('成员'), note: '${members.length}', large: false),
-        for (final r in members)
-          RuleRow(
-            store: store,
-            rule: r,
-            onTap: () => openRule(context, store, r['id'] as String),
-          ),
+        MotionReflowColumn(
+          children: [
+            for (final r in members)
+              RuleRow(
+                key: ValueKey('rule-${r['id']}'),
+                store: store,
+                rule: r,
+                onTap: () => openRule(context, store, r['id'] as String),
+              ),
+          ],
+        ),
         if ((g['archived_accounts'] as List).isNotEmpty) ...[
           SectionHeader(tr('合并前账本'), large: false),
           Panel(
@@ -1035,7 +1047,7 @@ Future<void> splitGuide(
   SpanStore store,
   String id,
 ) async {
-  final go = await showDialog<bool>(
+  final go = await showMotionDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(tr('拆分合并条目'), textAlign: TextAlign.center),
@@ -1225,20 +1237,20 @@ class AccountDetail extends StatelessWidget {
                 child: Text(tr('暂无流水。'), style: theme.textTheme.bodySmall),
               ),
           ]),
-          SliverList.builder(
-            itemCount: entries.length,
-            itemBuilder: (context, i) => GroupedTile(
-              first: i == 0,
-              last: i == entries.length - 1,
-              onTap: () => entrySheet(
-                context,
-                store,
-                entries[i],
-                p,
-                v['unit'] as String,
-              ),
-              child: ledgerRow(context, store, entries[i], p),
-            ),
+          MotionReflowSliver(
+            rows: [
+              for (final (i, entry) in entries.indexed)
+                (
+                  ValueKey(entry['id']),
+                  (context) => GroupedTile(
+                    first: i == 0,
+                    last: i == entries.length - 1,
+                    onTap: () =>
+                        entrySheet(context, store, entry, p, v['unit']),
+                    child: ledgerRow(context, store, entry, p),
+                  ),
+                ),
+            ],
           ),
         ],
       );
@@ -1465,19 +1477,15 @@ class _SheetFormState extends State<_SheetForm> {
       ],
       actions: [
         OutlinedButton(
-          onPressed: busy ? null : () => Navigator.pop(context),
+          onPressed: () {
+            if (!busy) Navigator.pop(context);
+          },
           child: Text(tr('取消')),
         ),
         FilledButton(
           key: const ValueKey('sheet-submit'),
-          onPressed: busy ? null : run,
-          child: busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(widget.action),
+          onPressed: run,
+          child: BusyLabel(busy: busy, child: Text(widget.action)),
         ),
       ],
     );

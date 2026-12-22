@@ -620,4 +620,249 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  double rowTop(WidgetTester tester, String name) =>
+      tester.getTopLeft(find.text(name)).dy;
+
+  Future<void> threeRules(WidgetTester tester) => tester.runAsync(() async {
+    for (final name in ['一', '二', '三']) {
+      await store.mutate('save_rule', {'name': name});
+    }
+  });
+
+  Future<void> startReorder(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('entries-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('调整顺序'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a folder search keeps its focus when the keyboard opens', (
+    tester,
+  ) async {
+    phone(tester);
+    await threeRules(tester);
+    await tester.pumpWidget(ASpanApp(store: store));
+    await tester.pumpAndSettle();
+    await openFolder(tester, 'all');
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    final field = tester.widget<EditableText>(find.byType(EditableText));
+    expect(field.focusNode.hasFocus, isTrue);
+    expect(find.byKey(const ValueKey('create-rule')), findsNothing);
+    // Typing neither grows the field nor moves the rows still listed.
+    final height = tester.getSize(find.byType(TextField)).height;
+    final top = rowTop(tester, '一');
+    await tester.enterText(find.byType(TextField), '一');
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(TextField)).height, height);
+    expect(tester.getTopLeft(find.text('一').last).dy, top);
+    expect(find.text('二'), findsNothing);
+    await tester.tap(find.byTooltip('清除搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('清除搜索'), findsNothing);
+    expect(find.text('二'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('reordering shows at once, slides, and undoes a failed write', (
+    tester,
+  ) async {
+    phone(tester);
+    await threeRules(tester);
+    await tester.pumpWidget(ASpanApp(store: store));
+    await tester.pumpAndSettle();
+    await openFolder(tester, 'inbox');
+    await startReorder(tester);
+    List<String> stored() => [
+      for (final r in store.ordered([...store.rules])) r['name'] as String,
+    ];
+    final (a, b, c) = (
+      rowTop(tester, '一'),
+      rowTop(tester, '二'),
+      rowTop(tester, '三'),
+    );
+
+    // Native writes need runAsync, so nothing is stored during these pumps.
+    await tester.tap(find.byTooltip('下移').first);
+    await tester.pump();
+    expect((rowTop(tester, '一'), rowTop(tester, '二')), (a, b));
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(rowTop(tester, '一'), closeTo(a + (b - a) * .875, .5));
+    expect(rowTop(tester, '二'), closeTo(b - (b - a) * .875, .5));
+    // A second move before the first is stored follows it.
+    await tester.pump(const Duration(milliseconds: 110));
+    await tester.tap(find.byTooltip('下移').at(1));
+    await tester.pumpAndSettle();
+    expect(rowTop(tester, '一'), c);
+    expect(stored(), ['一', '二', '三']);
+    await until(tester, () => stored().last == '一');
+    expect(stored(), ['二', '三', '一']);
+    expect(rowTop(tester, '一'), c);
+
+    // A dropped row stays where it was dropped, on every frame.
+    final drag = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.drag_handle).first),
+    );
+    await tester.pump();
+    for (var i = 0; i < 10; i++) {
+      await drag.moveBy(Offset(0, (b - a) * 1.2 / 10));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    await drag.up();
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(rowTop(tester, '三'), closeTo(a, .5), reason: 'frame $i');
+    }
+    expect(rowTop(tester, '二'), closeTo(b, .5));
+    await until(tester, () => stored().first == '三');
+    expect(stored(), ['三', '二', '一']);
+    expect(rowTop(tester, '二'), closeTo(b, .5));
+
+    // Another writer got in between: the refused move slides back.
+    await tester.runAsync(
+      () => store.api.call(
+        'save_tag',
+        args: {'name': '外部'},
+        revision: store.revision,
+      ),
+    );
+    await tester.tap(find.byTooltip('下移').first);
+    await tester.pumpAndSettle();
+    expect(rowTop(tester, '三'), closeTo(b, .5));
+    await until(
+      tester,
+      () => find.textContaining('数据已变化').evaluate().isNotEmpty,
+    );
+    expect(stored(), ['三', '二', '一']);
+    expect(rowTop(tester, '三'), closeTo(a, .5));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('merged members fade in and the rows below make room', (
+    tester,
+  ) async {
+    phone(tester);
+    await threeRules(tester);
+    await tester.runAsync(() async {
+      await store.mutate('merge', {
+        'rules': [
+          for (final r in store.rules)
+            if (r['name'] != '三') r['id'],
+        ],
+        'name': '合在一起',
+        'project': null,
+        'choices': <String, String>{},
+        'confirm_project': false,
+      });
+      final ids = [
+        store.groups.single['id'],
+        store.rules.firstWhere((r) => r['name'] == '三')['id'],
+      ];
+      await store.mutate('reorder', {'ids': ids});
+    });
+    await tester.pumpWidget(ASpanApp(store: store));
+    await tester.pumpAndSettle();
+    await openFolder(tester, 'all');
+    final toggle = find.byKey(ValueKey('toggle-${store.groups.single['id']}'));
+    final open = rowTop(tester, '三');
+    await tester.tap(toggle);
+    await tester.pump();
+    // Folded members are gone at once; the row below starts where it was.
+    expect(find.text('一'), findsNothing);
+    expect(rowTop(tester, '三'), closeTo(open, 1));
+    await tester.pumpAndSettle();
+    final folded = rowTop(tester, '三');
+    expect(folded, lessThan(open - 60));
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(rowTop(tester, '三'), closeTo(folded, 1));
+    double shown() => tester
+        .widgetList<Opacity>(
+          find.ancestor(of: find.text('一'), matching: find.byType(Opacity)),
+        )
+        .fold(1, (all, o) => all * o.opacity);
+    expect(shown(), 0);
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(shown(), closeTo(.770, .002));
+    expect(rowTop(tester, '三'), closeTo(folded + (open - folded) * .875, 1));
+    await tester.pumpAndSettle();
+    expect(rowTop(tester, '三'), open);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('home appears as is; a new arrangement fades in as a whole', (
+    tester,
+  ) async {
+    phone(tester);
+    await threeRules(tester);
+    await tester.pumpWidget(ASpanApp(store: store));
+    double shown() =>
+        tester.widget<SliverOpacity>(find.byType(SliverOpacity)).opacity;
+    expect(shown(), 1);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '一');
+    await tester.pump();
+    expect(shown(), 0);
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(shown(), closeTo(.875, .001));
+    await tester.pumpAndSettle();
+    // Further typing keeps the arrangement: rows change, nothing blinks.
+    await tester.enterText(find.byType(TextField), '一二');
+    await tester.pump();
+    expect(shown(), 1);
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('reduced motion goes straight to the result everywhere', (
+    tester,
+  ) async {
+    phone(tester);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await threeRules(tester);
+    await tester.pumpWidget(ASpanApp(store: store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-projects')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('page-home')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('folder-inbox')));
+    await tester.pumpAndSettle();
+    await startReorder(tester);
+    final (a, b) = (rowTop(tester, '一'), rowTop(tester, '二'));
+    await tester.tap(find.byTooltip('下移').first);
+    await tester.pump();
+    expect((rowTop(tester, '一'), rowTop(tester, '二')), (b, a));
+    await until(
+      tester,
+      () => store.ordered([...store.rules]).first['name'] == '二',
+    );
+    await tester.tap(find.byKey(const ValueKey('reorder-done')));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('一'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '删除'));
+    await until(tester, () => store.rules.length == 2);
+    expect(find.text('一'), findsNothing);
+    await tester.tap(find.text('二'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('edit-rule')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('toggle-timed')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('field-grace')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('next-date')));
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 }
